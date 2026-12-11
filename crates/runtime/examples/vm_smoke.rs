@@ -159,13 +159,13 @@ async fn commands(
         if (mode == "inet-only" && role == 0) || (mode == "vpn-only" && role == 1) {
             continue;
         }
-        let (interface, route) = if role == 0 {
-            (server::NetworkInterface::Vpn, "198.18.1.0")
+        let (interface, routes) = if role == 0 {
+            (server::NetworkInterface::Vpn, ["198.18.1.0", "fdff:71::"])
         } else {
             // The runtime adds a default route for INET.
-            (server::NetworkInterface::Inet, "")
+            (server::NetworkInterface::Inet, ["", ""])
         };
-        let network = |address: String, mask: &str, gateway: String| server::Network {
+        let network = |address: String, route: &str, mask: &str, gateway: String| server::Network {
             addr: route.into(),
             gateway,
             mask: mask.into(),
@@ -173,11 +173,13 @@ async fn commands(
         };
         let ipv4 = network(
             format!("10.{}.0.2", 71 + role),
+            routes[0],
             "24",
             format!("10.{}.0.1", 71 + role),
         );
         let ipv6 = network(
             format!("fd00:{}::2", 71 + role),
+            routes[1],
             "64",
             format!("fd00:{}::1", 71 + role),
         );
@@ -194,18 +196,9 @@ async fn commands(
         join(vec![ipv4])
             .await
             .map_err(|e| anyhow::anyhow!("{interface:?} IPv4 network: {e:?}"))?;
-        if role == 0 {
-            // The guest rejects IPv6 below its 1280-byte minimum MTU.
-            ensure!(
-                join(vec![ipv6]).await.is_err(),
-                "IPv6 was accepted on the {}-byte VPN MTU",
-                network_mtu::VPN_MTU
-            );
-        } else {
-            join(vec![ipv6])
-                .await
-                .map_err(|e| anyhow::anyhow!("{interface:?} IPv6 network: {e:?}"))?;
-        }
+        join(vec![ipv6])
+            .await
+            .map_err(|e| anyhow::anyhow!("{interface:?} IPv6 network: {e:?}"))?;
     }
     let mtus = [
         server::NetworkInterface::Vpn,
@@ -237,7 +230,7 @@ async fn commands(
         log::info!("network probe: {}", String::from_utf8_lossy(&err).trim());
     }
     println!(
-        "NETWORK_OK {mode}: host MTUs {}/{} applied; IPv4 and INET IPv6 packets up to the MTU crossed the expected Ethernet peers",
+        "NETWORK_OK {mode}: host MTUs {}/{} applied; IPv4 and IPv6 packets up to the MTU crossed the expected Ethernet peers",
         mtus[0], mtus[1]
     );
     for (role, uid) in [("root", 0), ("user", 1000)] {

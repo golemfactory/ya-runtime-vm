@@ -5,8 +5,12 @@ guests, and INET, whose frames the exe-unit decodes on the host.
 
 The host chooses each interface's MTU in
 [`network_mtu.rs`](../crates/runtime/src/network_mtu.rs) and sends it with the
-network configuration; the runtime API has no MTU field. The VPN interface keeps
-the C init's 1220 bytes, below IPv6's minimum, so it carries IPv4 only. INET uses
+network configuration; the runtime API has no MTU field. The VPN interface uses
+1397 bytes, the largest IP packet that yagna's VPN tunnel carries in one QUIC
+datagram after path MTU discovery. On a smaller path, yagna answers a larger
+packet with an ICMP "fragmentation needed" or "packet too big" error and clamps
+the TCP MSS, so the guest learns the path MTU per destination. 1397 is above
+IPv6's minimum of 1280, so the VPN carries IPv4 and IPv6. INET uses
 65266 bytes: the exe-unit's INET stack accepts Ethernet frames of up to 65280
 (0xff00) bytes including the 14-byte header, so the C init's 65521 would exceed
 it.
