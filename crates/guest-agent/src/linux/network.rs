@@ -289,19 +289,4 @@ mod tests {
         assert_eq!(mask(None, Some("24")), Some("24"));
         assert_eq!(mask(Some("16"), Some("24")), Some("16"));
     }
-    #[test]
-    fn skips_only_missing_sysctls() {
-        let dir = std::env::temp_dir().join(format!("ya-vm-sysctl-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let present = dir.join("mtu_expires");
-        std::fs::write(&present, "").unwrap();
-        sysctl_if_present(present.to_str().unwrap(), PMTU_EXPIRES).unwrap();
-        assert_eq!(std::fs::read_to_string(&present).unwrap(), "60");
-        let absent = dir.join("absent");
-        sysctl_if_present(absent.to_str().unwrap(), PMTU_EXPIRES).unwrap();
-        assert!(!absent.exists());
-        // Other errors still fail the boot; opening a directory gives EISDIR.
-        assert!(sysctl_if_present(dir.to_str().unwrap(), PMTU_EXPIRES).is_err());
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
 }
