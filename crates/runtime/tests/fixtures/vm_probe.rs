@@ -87,11 +87,7 @@ fn network(mode: &str, mtus: [usize; 2]) {
             .parse()
             .unwrap();
         assert_eq!(mtu, mtus[role], "eth{role} MTU sent by the host");
-        // IPv6 needs an MTU of at least 1280, so the VPN interface has none.
-        for v6 in [false, true]
-            .into_iter()
-            .take(if role == 0 { 1 } else { 2 })
-        {
+        for v6 in [false, true] {
             let source = if v6 {
                 format!("[fd00:{}::2]:0", 71 + role)
             } else {

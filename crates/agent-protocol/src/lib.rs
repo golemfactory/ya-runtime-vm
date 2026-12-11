@@ -168,7 +168,7 @@ mod tests {
     }
     #[test]
     fn network_mtu_round_trips_when_present_or_absent() {
-        for mtu in [None, Some(1220), Some(65266)] {
+        for mtu in [None, Some(1397), Some(65266)] {
             let message = Message::Request {
                 id: 7,
                 command: Command::Network(Network {

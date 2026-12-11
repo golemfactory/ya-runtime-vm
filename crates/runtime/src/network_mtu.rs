@@ -7,9 +7,13 @@
 
 use ya_runtime_sdk::runtime_api::server::NetworkInterface;
 
-/// Guest-to-guest traffic over the yagna VPN (ya-relay) keeps the C init's
-/// small MTU.
-pub const VPN_MTU: u16 = 1220;
+/// Guest-to-guest traffic over the yagna VPN. The largest IP packet that
+/// yagna's VPN tunnel carries in one QUIC datagram once path MTU discovery
+/// reached 1452 bytes. On a smaller path, yagna answers a larger packet with
+/// an ICMP "fragmentation needed" or "packet too big" error and clamps the
+/// TCP MSS, so the guest learns a path MTU per destination. At least IPv6's
+/// minimum of 1280, so the VPN carries IPv6 too.
+pub const VPN_MTU: u16 = 1397;
 
 /// Ethernet frame limit of the exe-unit's INET stack: `DEFAULT_MAX_PACKET_SIZE`
 /// (0xff00) in yagna's `exe-unit/src/network/inet.rs`, passed to smoltcp as
@@ -46,8 +50,10 @@ mod tests {
 
     #[test]
     fn devices_allow_the_guest_mtu() {
-        assert_eq!(guest_mtu(NetworkInterface::Vpn), 1220);
+        assert_eq!(guest_mtu(NetworkInterface::Vpn), 1397);
         assert_eq!(device_mtu(NetworkInterface::Vpn), 1500);
+        // Linux disables IPv6 on a link below 1280 bytes.
+        assert!(u32::from(VPN_MTU) >= 1280);
         assert_eq!(guest_mtu(NetworkInterface::Inet), 65266);
         assert_eq!(device_mtu(NetworkInterface::Inet), 65266);
         // An INET frame must fit one UDP datagram of the exe-unit endpoint.

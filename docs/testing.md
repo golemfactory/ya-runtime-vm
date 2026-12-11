@@ -61,12 +61,12 @@ size limit enforced.
 
 Network cases cover both interfaces over UDP,
 INET-only over TCP connect, and VPN-only over TCP listen. A local Ethernet peer
-answers ARP/NDP and exchanges labelled UDP payloads over IPv4 and, on INET, IPv6,
-including routing through the configured gateways and partial TCP framing.
-Networks are configured through the runtime's `join_network`; the probe checks
-that each interface has the MTU sent by the host, that IPv6 is refused on the
-VPN, and that patterned datagrams filling one MTU-sized frame (about 64 KiB on
-INET) return intact and unfragmented. No external
+answers ARP/NDP and exchanges labelled UDP payloads over IPv4 and IPv6 on both
+interfaces, including routing through the configured gateways and partial TCP
+framing. Networks are configured through the runtime's `join_network`; the probe
+checks that each interface has the MTU sent by the host and that patterned
+datagrams filling one MTU-sized frame (about 64 KiB on INET) return intact and
+unfragmented. No external
 network, TAP interface or network administrator privileges are required. IPv6
 startup waits only for an address confirmed tentative by the guest kernel, with
 a finite 10-second DAD deadline; missing or duplicate addresses fail immediately.
