@@ -6,6 +6,7 @@ use crate::error::{Context, Result};
 use alloc::vec::Vec;
 use core::net::IpAddr;
 use linux_raw_sys::netlink::{self as nl, NLM_F_CREATE, NLM_F_REPLACE};
+use rustix::io::Errno;
 use ya_vm_agent_protocol::Network;
 const REPLACE: u16 = (NLM_F_CREATE | NLM_F_REPLACE) as u16;
 // ETH_MIN_MTU, which is also the IPv4 minimum (RFC 791).
@@ -14,6 +15,11 @@ const MIN_MTU_IPV6: u32 = 1280;
 // Values from the C init.
 const NET_MEM_DEFAULT: &str = "1048576";
 const NET_MEM_MAX: &str = "2097152";
+// Seconds that a path MTU learned from an ICMP error stays cached (Linux
+// default: 600). The yagna VPN's path MTU can grow again, for example when a
+// relayed connection becomes direct, and nothing tells the guest; it tries
+// the interface MTU again only once the cached value expires.
+const PMTU_EXPIRES: &str = "60";
 fn index(name: &str) -> Result<u32> {
     Ok(
         fs::read_to_string(format!("/sys/class/net/{name}/ifindex"))?
@@ -71,6 +77,14 @@ fn sysctl(path: &str, value: &str) -> Result<()> {
     fs::File::from(file).write_all(value.as_bytes())?;
     Ok(())
 }
+// A kernel without IPv6, or booted with ipv6.disable=1, has no net.ipv6
+// sysctls; skip a missing one rather than fail the boot.
+fn sysctl_if_present(path: &str, value: &str) -> Result<()> {
+    match sysctl(path, value) {
+        Err(error) if error.errno == Some(Errno::NOENT) => Ok(()),
+        result => result,
+    }
+}
 fn rename(index: u32, name: &str) -> Result<()> {
     let mut message = link(index, 0, 0);
     let mut name = name.as_bytes().to_vec();
@@ -118,6 +132,12 @@ pub fn loopback() -> Result<()> {
             NET_MEM_DEFAULT,
         )?;
         sysctl(&format!("/proc/sys/net/core/{kind}_max"), NET_MEM_MAX)?;
+    }
+    for family in ["ipv4", "ipv6"] {
+        sysctl_if_present(
+            &format!("/proc/sys/net/{family}/route/mtu_expires"),
+            PMTU_EXPIRES,
+        )?;
     }
     let index = index("lo")?;
     up(index)?;
