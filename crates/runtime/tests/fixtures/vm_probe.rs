@@ -176,12 +176,15 @@ fn network(mode: &str, mtus: [usize; 2]) {
         }
     }
     for (name, value) in [
-        ("rmem_default", "1048576"),
-        ("rmem_max", "2097152"),
-        ("wmem_default", "1048576"),
-        ("wmem_max", "2097152"),
+        ("core/rmem_default", "1048576"),
+        ("core/rmem_max", "2097152"),
+        ("core/wmem_default", "1048576"),
+        ("core/wmem_max", "2097152"),
+        // The guest kernel has IPv6, so both families are set.
+        ("ipv4/route/mtu_expires", "60"),
+        ("ipv6/route/mtu_expires", "60"),
     ] {
-        let path = format!("/proc/sys/net/core/{name}");
+        let path = format!("/proc/sys/net/{name}");
         assert_eq!(fs::read_to_string(&path).unwrap().trim(), value, "{path}");
     }
     println!("NETWORK_OK {mode}");
