@@ -19,6 +19,13 @@ ya-runtime-vm                         Host: Linux / KVM or Windows / WHP
                                            Linux task processes
 ```
 
+## GVMI image configuration
+
+The runtime accepts up to 1 MiB (1,048,576 bytes) of `ContainerConfig` JSON
+at the end of a GVMI image. This limit applies only to the JSON metadata.
+The runtime checks the declared length before reading the configuration and
+verifies the CRC32 before parsing it.
+
 ## Guest agent
 
 The guest agent uses Origin for startup, rustix for Linux syscalls and Talc for

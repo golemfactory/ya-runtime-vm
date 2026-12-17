@@ -12,6 +12,8 @@ use uuid::Uuid;
 use ya_client_model::activity::exe_script_command::VolumeMount;
 use ya_runtime_sdk::runtime_api::deploy::ContainerVolume;
 
+const MAX_CONFIG_JSON_BYTES: u32 = 1024 * 1024;
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct DeploymentMount {
     pub name: String,
@@ -52,23 +54,23 @@ impl Deployment {
             input.read_exact(&mut buf).await?;
             std::str::from_utf8(&buf)?.parse()?
         };
-        let crc: u32 = {
-            let offset = 4 + json_len as i64 + 8;
-            input.seek(SeekFrom::End(-offset)).await?;
-            tokio_byteorder::AsyncReadBytesExt::read_u32::<LittleEndian>(&mut input).await?
-        };
-        let json = {
-            let mut buf = String::new();
-            let pos = -((json_len + 8) as i64);
-            input.seek(SeekFrom::End(pos)).await?;
-            input.take(json_len as u64).read_to_string(&mut buf).await?;
-            buf
-        };
-        if crc32::checksum_ieee(json.as_bytes()) != crc {
-            return Err(anyhow::anyhow!("Invalid ContainerConfig crc32 sum"));
-        }
+        anyhow::ensure!(
+            json_len <= MAX_CONFIG_JSON_BYTES,
+            "GVMI ContainerConfig size {json_len} exceeds the limit of {MAX_CONFIG_JSON_BYTES} bytes"
+        );
 
-        let config: ContainerConfig = serde_json::from_str(&json)?;
+        // The trailer contains the CRC32, the JSON and the eight-byte length field.
+        let offset = 4 + i64::from(json_len) + 8;
+        input.seek(SeekFrom::End(-offset)).await?;
+        let crc = tokio_byteorder::AsyncReadBytesExt::read_u32::<LittleEndian>(&mut input).await?;
+        let mut json = vec![0; json_len as usize];
+        input.read_exact(&mut json).await?;
+        anyhow::ensure!(
+            crc32::checksum_ieee(&json) == crc,
+            "Invalid ContainerConfig crc32 sum"
+        );
+
+        let config: ContainerConfig = serde_json::from_str(std::str::from_utf8(&json)?)?;
 
         let mut volumes = parse_volumes(config.volumes.as_ref());
 
@@ -168,4 +170,53 @@ fn parse_volumes(volumes: Option<&HashMap<String, HashMap<(), ()>>>) -> Vec<Cont
             path: key.to_string(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    async fn deploy(input: &[u8]) -> anyhow::Result<Deployment> {
+        Deployment::try_from_input(
+            Cursor::new(input),
+            1,
+            512,
+            &[],
+            HashMap::new(),
+            "test".into(),
+        )
+        .await
+    }
+
+    fn trailer(json: &[u8]) -> Vec<u8> {
+        let mut bytes = crc32::checksum_ieee(json).to_le_bytes().to_vec();
+        bytes.extend_from_slice(json);
+        bytes.extend_from_slice(format!("{:08}", json.len()).as_bytes());
+        bytes
+    }
+
+    #[tokio::test]
+    async fn accepts_config_at_size_limit() {
+        let mut json = br#"{"Env":["KEY=value"]}"#.to_vec();
+        json.resize(MAX_CONFIG_JSON_BYTES as usize, b' ');
+        let deployment = deploy(&trailer(&json)).await.unwrap();
+        assert_eq!(deployment.env(), ["KEY=value"]);
+    }
+
+    #[tokio::test]
+    async fn rejects_oversized_config_before_seeking_to_crc() {
+        // Only the length field is present. Seeking to the CRC would fail.
+        let length = format!("{:08}", MAX_CONFIG_JSON_BYTES + 1);
+        let err = deploy(length.as_bytes()).await.unwrap_err();
+        assert!(err.to_string().contains("exceeds the limit"));
+    }
+
+    #[tokio::test]
+    async fn rejects_invalid_config_crc() {
+        let mut bytes = trailer(b"{}");
+        bytes[0] ^= 1;
+        let err = deploy(&bytes).await.unwrap_err();
+        assert_eq!(err.to_string(), "Invalid ContainerConfig crc32 sum");
+    }
 }
