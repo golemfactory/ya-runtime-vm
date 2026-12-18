@@ -51,6 +51,44 @@ use ya_runtime_sdk::{
 const FILE_DEPLOYMENT: &str = "deployment.json";
 const DEFAULT_CWD: &str = "/";
 
+/// Environment variable with the size, in bytes, of the guest's buffer for
+/// each of a process's stdout and stderr.
+pub const OUTPUT_BUFFER_ENV: &str = "YA_RUNTIME_VM_OUTPUT_BUFFER";
+const OUTPUT_BUFFER_DEFAULT: u64 = 4 * 1024;
+const OUTPUT_BUFFER_MIN: u64 = 2 * 1024;
+const OUTPUT_BUFFER_MAX: u64 = 512 * 1024;
+
+fn parse_output_buffer(value: &str) -> Result<u64, String> {
+    match value.parse() {
+        Ok(size) if (OUTPUT_BUFFER_MIN..=OUTPUT_BUFFER_MAX).contains(&size) => Ok(size),
+        _ => Err(format!(
+            "{OUTPUT_BUFFER_ENV} must be a number of bytes from {OUTPUT_BUFFER_MIN} to \
+             {OUTPUT_BUFFER_MAX}, got {value:?}"
+        )),
+    }
+}
+
+/// The size of the guest's buffer for each of a process's stdout and stderr:
+/// the value of [`OUTPUT_BUFFER_ENV`], or 4 KiB when it is not set. The guest
+/// agent stops reading a process's pipe while the buffer is full, and each
+/// output query takes at most the buffer's content, so a larger buffer moves a
+/// stream in fewer, larger pieces and costs the guest up to twice its size per
+/// process.
+///
+/// # Panics
+///
+/// If the variable is set to anything but a number from 2048 to 524288. A value
+/// out of bounds is never adjusted. The `ya-runtime-vm` binary checks it before
+/// any command.
+pub fn output_buffer() -> u64 {
+    match env::var_os(OUTPUT_BUFFER_ENV) {
+        None => OUTPUT_BUFFER_DEFAULT,
+        Some(value) => {
+            parse_output_buffer(&value.to_string_lossy()).unwrap_or_else(|error| panic!("{error}"))
+        }
+    }
+}
+
 #[derive(StructOpt, Clone, Default)]
 #[structopt(rename_all = "kebab-case")]
 pub struct Cli {
@@ -366,6 +404,7 @@ async fn run_process(
     run: server::RunProcess,
     entrypoint: bool,
 ) -> Result<ProcessId, server::ErrorResponse> {
+    let output_buffer = output_buffer();
     let data = runtime_data.lock().await;
     let deployment = data.deployment().map_err(runtime_error)?;
     let ga = data.ga().map_err(runtime_error)?;
@@ -386,8 +425,8 @@ async fn run_process(
     let argv = run.args.iter().map(|s| s.as_ref()).collect::<Vec<&str>>();
     let fds = [
         None,
-        Some(RedirectFdType::RedirectFdPipeCyclic(0x1000)),
-        Some(RedirectFdType::RedirectFdPipeCyclic(0x1000)),
+        Some(RedirectFdType::RedirectFdPipeCyclic(output_buffer)),
+        Some(RedirectFdType::RedirectFdPipeCyclic(output_buffer)),
     ];
     let mut ga = ga.lock().await;
     let result = if entrypoint {
@@ -643,6 +682,21 @@ async fn run_entrypoint(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_buffer_size_is_taken_as_given_or_refused() {
+        assert_eq!(parse_output_buffer("2048"), Ok(2048));
+        assert_eq!(parse_output_buffer("4096"), Ok(4096));
+        assert_eq!(parse_output_buffer("131072"), Ok(131072));
+        assert_eq!(parse_output_buffer("524288"), Ok(524288));
+        for refused in [
+            "2047", "524289", "0", "-4096", "", " 4096", "4096 ", "4k", "4096.0",
+        ] {
+            let error = parse_output_buffer(refused).unwrap_err();
+            assert!(error.contains(OUTPUT_BUFFER_ENV), "{error}");
+            assert!(error.contains(&format!("{refused:?}")), "{error}");
+        }
+    }
 
     #[tokio::test]
     async fn commands_after_stop_fail_without_panicking() {

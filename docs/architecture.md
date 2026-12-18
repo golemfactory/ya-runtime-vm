@@ -27,6 +27,18 @@ channel, process output and child exits. Nonblocking pipes apply backpressure
 independently; `signalfd` delivers SIGCHLD so the agent can reap children,
 including orphaned processes.
 
+## Process output buffer
+
+The agent keeps one buffer for each of a process's stdout and stderr and stops
+reading the process's pipe while it is full, so a process that writes faster
+than the client reads blocks and no output is lost. The host fetches the
+buffer's content with one query per piece, 64 KiB at most. The buffer is 4 KiB
+by default. `YA_RUNTIME_VM_OUTPUT_BUFFER` sets another size in bytes, from 2048
+to 524288: a larger buffer moves a stream in fewer, larger pieces and costs the
+guest up to twice its size per process. The runtime does not adjust a value out
+of these bounds, or one that is not a number: every command then panics with a
+message that names the variable.
+
 ## Process exit and entrypoint shutdown
 
 Process exit notifications follow EOF and drained buffers on both stdout and
