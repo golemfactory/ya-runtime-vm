@@ -235,8 +235,9 @@ mod tests {
                 };
                 assert_eq!(result, -1, "x32 call {number} must not succeed");
                 assert_eq!(
-                    io::Error::last_os_error().kind(),
-                    io::ErrorKind::PermissionDenied
+                    io::Error::last_os_error().raw_os_error(),
+                    Some(rustix::io::Errno::PERM.raw_os_error()),
+                    "x32 call {number} must return EPERM"
                 );
             }
 
