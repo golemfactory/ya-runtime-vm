@@ -231,6 +231,7 @@ struct SocketQueue {
     tx_offset: usize,
     buffer: Box<[u8]>,
     oversized: u64,
+    tx_queue_full: u64,
 }
 
 impl InspectMut for SocketQueue {
@@ -277,6 +278,7 @@ impl SocketQueue {
             tx_offset: 0,
             buffer: vec![0; MAX_FRAME_SIZE].into_boxed_slice(),
             oversized: 0,
+            tx_queue_full: 0,
         })
     }
 
@@ -532,6 +534,13 @@ impl Queue for SocketQueue {
                 continue;
             }
             if self.tx.len() >= MAX_TX_QUEUE_FRAMES {
+                self.tx_queue_full += 1;
+                if self.tx_queue_full.is_power_of_two() {
+                    log::warn!(
+                        "dropping TX network frame: {MAX_TX_QUEUE_FRAMES} frames already queued ({} so far)",
+                        self.tx_queue_full
+                    );
+                }
                 segments = rest;
                 continue;
             }
@@ -683,5 +692,6 @@ mod tests {
             queue.tx_avail(&mut pool, &valid_seg).unwrap();
         }
         assert_eq!(queue.tx.len(), MAX_TX_QUEUE_FRAMES);
+        assert_eq!(queue.tx_queue_full, 32);
     }
 }
