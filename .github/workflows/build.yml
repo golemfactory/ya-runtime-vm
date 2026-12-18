@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
       - run: mise run openvmm-prepare
       - uses: Swatinem/rust-cache@v2
         with:
@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
       - run: mise run openvmm-prepare
       - uses: Swatinem/rust-cache@v2
         with:
@@ -68,7 +68,7 @@ jobs:
           path: build/guest
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
       - run: mise run openvmm-prepare
       - uses: Swatinem/rust-cache@v2
         with:
