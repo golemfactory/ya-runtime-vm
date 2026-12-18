@@ -121,13 +121,11 @@ fn build_seccomp_filter() -> io::Result<seccompiler::BpfProgram> {
     BpfProgram::try_from(filter).map_err(io::Error::other)
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn harden_process() -> io::Result<()> {
-    #[cfg(target_os = "linux")]
-    {
-        rustix::thread::set_no_new_privs(true)?;
-        let filter = build_seccomp_filter()?;
-        seccompiler::apply_filter_all_threads(&filter).map_err(io::Error::other)?;
-    }
+    rustix::thread::set_no_new_privs(true)?;
+    let filter = build_seccomp_filter()?;
+    seccompiler::apply_filter_all_threads(&filter).map_err(io::Error::other)?;
     Ok(())
 }
 
