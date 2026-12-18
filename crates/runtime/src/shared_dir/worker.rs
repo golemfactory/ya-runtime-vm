@@ -73,9 +73,23 @@ impl RemoteShare {
             .context("starting isolated filesystem worker")?;
         let mut worker = Worker { stream, child };
         let mut ready = [0];
-        worker.stream.read_exact(&mut ready).context(
-            "filesystem worker did not become ready; its error output has the cause (the sandbox requires Landlock ABI 3)",
-        )?;
+        if let Err(error) = worker.stream.read_exact(&mut ready) {
+            // A slow initial quota scan can time out before the worker logs anything.
+            let error = match error.kind() {
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
+                    anyhow::Error::new(error).context(format!(
+                        "filesystem worker did not become ready within {} seconds",
+                        TIMEOUT.as_secs()
+                    ))
+                }
+                _ => anyhow::Error::new(error).context(
+                    "filesystem worker did not become ready. Check worker stderr for details (the sandbox requires Landlock ABI 3)",
+                ),
+            };
+            // The runtime API reports only the outer OpenVMM launch error.
+            log::error!("{error:#}");
+            return Err(error);
+        }
         anyhow::ensure!(ready == [1], "invalid filesystem worker handshake");
         Ok(Self(Mutex::new(Some(worker))))
     }
