@@ -640,6 +640,15 @@ async fn run_entrypoint(
     })
 }
 
+/// Handle the internal filesystem-worker mode before creating any runtime threads.
+/// The packaged runtime calls this before constructing its Tokio runtime.
+pub fn run_filesystem_worker_if_requested() -> anyhow::Result<bool> {
+    #[cfg(target_os = "linux")]
+    return shared_dir::run_if_requested();
+    #[cfg(not(target_os = "linux"))]
+    Ok(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

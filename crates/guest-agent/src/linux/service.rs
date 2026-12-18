@@ -83,6 +83,8 @@ struct Reactor {
     processes: BTreeMap<u64, Process>,
     next_id: u64,
     environment: Vec<CString>,
+    initialized: bool,
+    initialization_attempted: bool,
     quitting: bool,
     shutdown: bool,
 }
@@ -110,6 +112,8 @@ impl Reactor {
             processes: BTreeMap::new(),
             next_id: 0,
             environment,
+            initialized: false,
+            initialization_attempted: false,
             quitting: false,
             shutdown: false,
         })
@@ -229,7 +233,21 @@ impl Reactor {
         Ok(())
     }
     fn handle(&mut self, command: Command) -> Result<Value> {
+        crate::ensure!(
+            self.initialized || matches!(&command, Command::Initialize(_) | Command::Quit),
+            "guest is not initialized"
+        );
         match command {
+            Command::Initialize(config) => {
+                crate::ensure!(
+                    !self.initialization_attempted,
+                    "guest initialization already attempted"
+                );
+                self.initialization_attempted = true;
+                boot::prepare(&config, &self.environment)?;
+                self.initialized = true;
+                Ok(Value::Ok)
+            }
             Command::Run(run) => self.spawn(run),
             Command::Kill { id } => {
                 let pid = self
@@ -538,12 +556,43 @@ mod tests {
     pub(super) static CHILDREN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
+    fn initialization_is_required_and_cannot_be_retried_after_failure() {
+        let _children = CHILDREN.lock().unwrap_or_else(|e| e.into_inner());
+        let (stream, _peer) = UnixStream::pair().unwrap();
+        let mut reactor = Reactor::new(OwnedFd::from(stream).into(), Vec::new()).unwrap();
+        assert!(
+            reactor
+                .handle(Command::Hosts {
+                    entries: Vec::new()
+                })
+                .is_err()
+        );
+        let initialize = || {
+            Command::Initialize(ya_vm_agent_protocol::StartupConfig {
+                hostname: "golem".into(),
+                volumes: alloc::vec![ya_vm_agent_protocol::StartupVolume {
+                    path: "/../invalid".into(),
+                    kind: ya_vm_agent_protocol::StartupVolumeKind::Ram { size: 1024 },
+                }],
+            })
+        };
+        assert!(reactor.handle(initialize()).is_err());
+        assert!(!reactor.initialized);
+        assert!(reactor.initialization_attempted);
+        assert!(reactor.handle(initialize()).is_err());
+        assert!(reactor.handle(Command::Quit).is_ok());
+        reactor.initialized = true;
+        assert!(reactor.handle(initialize()).is_err());
+    }
+
+    #[test]
     fn full_closed_pipe_is_paused_then_resumed_after_output_query() {
         let _children = CHILDREN.lock().unwrap_or_else(|e| e.into_inner());
         // Cyclic pipes must not drop the oldest bytes; both kinds pause.
         for cyclic in [false, true] {
             let (stream, _peer) = UnixStream::pair().unwrap();
             let mut reactor = Reactor::new(OwnedFd::from(stream).into(), Vec::new()).unwrap();
+            reactor.initialized = true;
             let (read, write) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC).unwrap();
             let read = File::from(read);
             transport::nonblocking(&read).unwrap();
@@ -620,6 +669,7 @@ mod process_tests {
             .unwrap_or_else(|e| e.into_inner());
         let (stream, _peer) = UnixStream::pair().unwrap();
         let mut reactor = Reactor::new(OwnedFd::from(stream).into(), Vec::new()).unwrap();
+        reactor.initialized = true;
         let child = ProcessCommand::new("/bin/sh")
             .args(["-c", "exit 7"])
             .process_group(0)
@@ -666,6 +716,7 @@ mod exit_order_tests {
             .unwrap_or_else(|e| e.into_inner());
         let (socket, _peer) = UnixStream::pair().unwrap();
         let mut reactor = Reactor::new(OwnedFd::from(socket).into(), Vec::new()).unwrap();
+        reactor.initialized = true;
         let (out_read, out_write) =
             rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC).unwrap();
         let (err_read, err_write) =

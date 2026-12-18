@@ -78,8 +78,35 @@ index 0edf769..5c1d2d2 100644
 +        assert!(matches!(q2.try_next_work(), Err(QueueError::TooLong)));
 +    }
  }
+diff --git a/vm/devices/virtio/virtio_blk/src/integration_tests.rs b/vm/devices/virtio/virtio_blk/src/integration_tests.rs
+index 5228e26..e9c3ee4 100644
+--- a/vm/devices/virtio/virtio_blk/src/integration_tests.rs
++++ b/vm/devices/virtio/virtio_blk/src/integration_tests.rs
+@@ -1321,3 +1321,22 @@ async fn cyclic_descriptor_chain_does_not_wedge_worker(driver: DefaultDriver) {
+     )
+     .await;
+ }
++
++#[async_test]
++async fn advertised_segments_fit_bounce_and_request_budgets(driver: DefaultDriver) {
++    let harness = TestHarness::new(&driver, ram_disk(64 * 1024, false), false);
++    assert_ne!(
++        harness
++            .device
++            .traits()
++            .device_features
++            .device_specific_low()
++            & VIRTIO_BLK_F_SIZE_MAX,
++        0
++    );
++    let config = &harness.device.config;
++    assert!(config.size_max > 0);
++    let largest = u64::from(config.size_max) * u64::from(config.seg_max);
++    assert!(largest <= super::MAX_BOUNCE_BYTES as u64);
++    assert!(largest <= super::MAX_IO_BYTES);
++}
 diff --git a/vm/devices/virtio/virtio_blk/src/lib.rs b/vm/devices/virtio/virtio_blk/src/lib.rs
-index 689afe7..8b255f2 100644
+index 689afe7..275260b 100644
 --- a/vm/devices/virtio/virtio_blk/src/lib.rs
 +++ b/vm/devices/virtio/virtio_blk/src/lib.rs
 @@ -55,6 +55,8 @@
@@ -91,7 +118,30 @@ index 689afe7..8b255f2 100644
  
  const MAX_IO_DEPTH: usize = 64;
  
-@@ -686,10 +688,8 @@ async fn do_io(
+@@ -254,9 +256,9 @@ pub fn new(
+             // Capacity in 512-byte sectors (spec §5.2.4). The protocol always
+             // uses 512-byte units regardless of the disk's native sector size.
+             capacity: sector_count * (sector_size as u64 / 512),
+-            // Maximum bytes in a single segment (VIRTIO_BLK_F_SIZE_MAX). Not
+-            // specified.
+-            size_max: 0,
++            // Together with seg_max, bounds every negotiated request to the
++            // bounce-buffer budget, including noncontiguous mid-page regions.
++            size_max: guestmem::PAGE_SIZE as u32,
+             // Maximum segments per request (VIRTIO_BLK_F_SEG_MAX).
+             seg_max: DEFAULT_SEG_MAX,
+             // CHS geometry (VIRTIO_BLK_F_GEOMETRY) — not advertised, zeroed.
+@@ -334,7 +336,8 @@ pub fn new(
+ 
+ impl VirtioDevice for VirtioBlkDevice {
+     fn traits(&self) -> DeviceTraits {
+-        let mut features = VIRTIO_BLK_F_SEG_MAX
++        let mut features = VIRTIO_BLK_F_SIZE_MAX
++            | VIRTIO_BLK_F_SEG_MAX
+             | VIRTIO_BLK_F_BLK_SIZE
+             | VIRTIO_BLK_F_FLUSH
+             | VIRTIO_BLK_F_TOPOLOGY;
+@@ -686,10 +689,8 @@ async fn do_io(
          return Ok((0, false));
      }
  
@@ -104,7 +154,7 @@ index 689afe7..8b255f2 100644
          return Err(VIRTIO_BLK_S_IOERR);
      }
  
-@@ -708,9 +708,10 @@ async fn do_io(
+@@ -708,9 +709,10 @@ async fn do_io(
              (None, OwnedPagedRange { gpns, offset, len }, false)
          } else {
              // Slow path: allocate a bounce buffer.
@@ -371,7 +421,7 @@ index d9bd66b..8f7c242 100644
  
  #[cfg(test)]
 diff --git a/vm/devices/virtio/virtio_vsock/src/unix_relay.rs b/vm/devices/virtio/virtio_vsock/src/unix_relay.rs
-index 38d28b9..581d7b0 100644
+index 38d28b9..491fb3d 100644
 --- a/vm/devices/virtio/virtio_vsock/src/unix_relay.rs
 +++ b/vm/devices/virtio/virtio_vsock/src/unix_relay.rs
 @@ -1,6 +1,7 @@
@@ -434,13 +484,10 @@ index 38d28b9..581d7b0 100644
 +                let socket_path = request.host_uds_path(base_path)?;
 +                let stream = UnixStream::connect(socket_path)
 +                    .context("Failed to connect to Unix socket for vsock relay")?;
- 
--        let socket = RelaySocket::new(driver, stream)
--            .context("Failed to create relay socket for vsock relay")?;
++
 +                let socket = RelaySocket::new(driver, stream)
 +                    .context("Failed to create relay socket for vsock relay")?;
- 
--        Ok(socket)
++
 +                Ok(socket)
 +            }
 +            Self::InMemory(connector) => {
@@ -570,7 +617,9 @@ index 38d28b9..581d7b0 100644
 +        }
 +        res
 +    }
-+
+ 
+-        let socket = RelaySocket::new(driver, stream)
+-            .context("Failed to create relay socket for vsock relay")?;
 +    /// Shuts down the write half of this stream.
 +    pub fn poll_shutdown(&self, _cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
 +        let waker = {
@@ -585,7 +634,8 @@ index 38d28b9..581d7b0 100644
 +        Poll::Ready(Ok(()))
 +    }
 +}
-+
+ 
+-        Ok(socket)
 +impl Drop for MemoryStream {
 +    fn drop(&mut self) {
 +        let (r_waker, w_waker) = {
@@ -831,7 +881,7 @@ index 38d28b9..581d7b0 100644
      }
  
      /// Checks if the socket has data available based the last completed read poll. The flag is
-@@ -286,23 +591,90 @@ fn await_write_ready_needed(&self) -> bool {
+@@ -286,23 +591,92 @@ fn await_write_ready_needed(&self) -> bool {
      }
  }
  
@@ -893,7 +943,9 @@ index 38d28b9..581d7b0 100644
 +                let mut ready = PollEvents::EMPTY;
 +                match slot {
 +                    InterestSlot::Read => {
-+                        if !read_dir.ring.is_empty() {
++                        if read_dir.read_closed && write_dir.write_closed {
++                            ready |= PollEvents::IN | PollEvents::HUP;
++                        } else if !read_dir.ring.is_empty() {
 +                            ready |= PollEvents::IN;
 +                        } else if read_dir.write_closed {
 +                            ready |= PollEvents::IN;
@@ -928,6 +980,37 @@ index 38d28b9..581d7b0 100644
          })
          .await;
  
+@@ -315,3 +689,30 @@ async fn await_ready(&self, slot: InterestSlot, events: PollEvents) -> PollEvent
+         events
+     }
+ }
++
++#[cfg(test)]
++mod memory_shutdown_tests {
++    use super::*;
++    use futures::{FutureExt, task::noop_waker};
++
++    #[test]
++    fn local_full_shutdown_completes_pending_reads_and_closes_with_live_peer() {
++        for buffered in [false, true] {
++            for events in [PollEvents::IN, PollEvents::HUP] {
++                let (relay, peer) = RelaySocket::pair();
++                let waker = noop_waker();
++                let mut cx = TaskContext::from_waker(&waker);
++                let mut wait = Box::pin(relay.inner.await_ready(InterestSlot::Read, events));
++                assert!(wait.as_mut().poll(&mut cx).is_pending());
++                if buffered {
++                    assert!(matches!(
++                        peer.poll_write_slice(&mut cx, b"data"),
++                        Poll::Ready(Ok(4))
++                    ));
++                }
++                relay.shutdown(std::net::Shutdown::Both).unwrap();
++                assert_eq!(wait.now_or_never(), Some(events));
++            }
++        }
++    }
++}
 diff --git a/vm/devices/virtio/virtiofs/src/virtio.rs b/vm/devices/virtio/virtiofs/src/virtio.rs
 index a66fbe4..84ec543 100644
 --- a/vm/devices/virtio/virtiofs/src/virtio.rs

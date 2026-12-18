@@ -8099,6 +8099,7 @@ dependencies = [
  "guestmem",
  "hypervisor_resources",
  "inspect",
+ "landlock",
  "log",
  "lx",
  "mesh",

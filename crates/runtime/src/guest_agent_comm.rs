@@ -218,6 +218,13 @@ impl GuestAgent {
         self.spawn_new_process(bin, argv, env, uid, gid, fds, cwd, true)
             .await
     }
+    pub async fn initialize(
+        &mut self,
+        config: ya_vm_agent_protocol::StartupConfig,
+    ) -> io::Result<RemoteCommandResult<()>> {
+        self.ok(Command::Initialize(config)).await
+    }
+
     pub async fn quit(&mut self) -> io::Result<RemoteCommandResult<()>> {
         self.ok(Command::Quit).await
     }
@@ -322,9 +329,9 @@ async fn read_responses(
             Ok(Message::Event(event)) => {
                 if let Err(err) = events.try_send(event) {
                     if err.is_full() {
-                        log::warn!(
-                            "Guest agent event queue full ({MAX_PENDING_EVENTS}); dropping event"
-                        );
+                        return io::Error::other(format!(
+                            "guest agent event queue overflow ({MAX_PENDING_EVENTS})"
+                        ));
                     } else {
                         return io::Error::new(io::ErrorKind::BrokenPipe, "event receiver closed");
                     }
@@ -340,6 +347,34 @@ async fn read_responses(
 mod tests {
     use super::*;
     use futures::FutureExt;
+    #[tokio::test]
+    async fn notification_overflow_fails_pending_commands() {
+        let (host, mut guest) = LocalStream::pair().unwrap();
+        write_message(&mut guest, &Message::Ready { version: VERSION })
+            .await
+            .unwrap();
+        let agent = GuestAgent::from_stream(host, 2, |_, _| futures::future::pending().boxed())
+            .await
+            .unwrap();
+        let copy = agent.clone();
+        let pending = tokio::spawn(async move { copy.lock().await.kill(7).await });
+        read_message(&mut guest).await.unwrap();
+        for _ in 0..MAX_PENDING_EVENTS + 3 {
+            write_message(
+                &mut guest,
+                &Message::Event(Notification::OutputAvailable { id: 7, fd: 1 }),
+            )
+            .await
+            .unwrap();
+        }
+        let error = tokio::time::timeout(std::time::Duration::from_secs(2), pending)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap_err();
+        assert!(error.to_string().contains("event queue overflow"));
+    }
+
     #[tokio::test]
     async fn accepted_stream_waits_for_ready_then_completes_a_command() {
         let (host, mut guest) = LocalStream::pair().unwrap();

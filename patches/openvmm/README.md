@@ -115,12 +115,14 @@ bounds to the OpenVMM virtio crates:
   `u16` (`QueueError::TooLong`) and rejects `VIRTIO_DESC_F_INDIRECT` on entry `0`
   of an indirect descriptor table (`QueueError::DoubleIndirect`).
 - `virtio_blk`: bounds request `data_len` to `16 MiB` and bounce-buffer slow-path
-  allocations to `DEFAULT_SEG_MAX * PAGE_SIZE` (`254 * 4096` bytes).
+  allocations to `DEFAULT_SEG_MAX * PAGE_SIZE` (`254 * 4096` bytes). It advertises
+  `VIRTIO_BLK_F_SIZE_MAX` with 4096-byte segments so negotiated requests fit.
 - `virtio_vsock`: bounds host-to-guest bounce buffer allocations in
   `handle_host_data` to `min(peer_free, TX_BUF_SIZE)` and adds
   `VirtioVsockDevice::new_in_memory` / `RelaySocket::pair` (`MemoryStream`) so
   in-process guest-agent communication runs entirely in memory without host Unix
-  domain sockets or temporary directories.
+  domain sockets or temporary directories. Local full shutdown completes read
+  and close waits regardless of buffered data or the peer remaining open.
 - `virtiofs`: checks `offset + 4 <= config.len()` in `read_registers_u32` so
   unaligned config reads near the end of `virtio_fs_config` return `0` instead
   of panicking.

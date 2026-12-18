@@ -45,7 +45,7 @@ ff00::0\tip6-mcastprefix
 ff02::1\tip6-allnodes
 ff02::2\tip6-allrouters
 ";
-pub fn prepare(environment: &[CString]) -> Result<()> {
+pub fn prepare_transport() -> Result<()> {
     mount("devtmpfs", "/dev", "devtmpfs", Flags::NOSUID, "mode=0755")?;
     mount(
         "sysfs",
@@ -70,12 +70,22 @@ pub fn prepare(environment: &[CString]) -> Result<()> {
         rustix::system::finit_module(&file, c"", 0).with_context(|| format!("loading {module}"))?;
         rustix::fs::unlink(&path)?;
     }
-    let mut env = BTreeMap::new();
-    for value in environment {
-        if let Ok(value) = value.to_str()
-            && let Some((key, value)) = value.split_once('=')
-        {
-            env.insert(String::from(key), String::from(value));
+    Ok(())
+}
+
+pub fn prepare(
+    config: &ya_vm_agent_protocol::StartupConfig,
+    environment: &[CString],
+) -> Result<()> {
+    use ya_vm_agent_protocol::StartupVolumeKind;
+    // Validate all paths and policies before formatting or mounting anything.
+    for volume in &config.volumes {
+        guest_path(&volume.path)?;
+        if let StartupVolumeKind::Storage { errors, .. } = &volume.kind {
+            crate::ensure!(
+                ["continue", "remount-ro", "panic"].contains(&errors.as_str()),
+                "invalid ext2 error policy"
+            );
         }
     }
     let mut roots = BTreeMap::new();
@@ -88,39 +98,32 @@ pub fn prepare(environment: &[CString]) -> Result<()> {
         let device = format!("/dev/{name}");
         if let Some(index) = serial.strip_prefix("rootfs-") {
             roots.insert(index.parse::<usize>()?, device);
-        } else if let Some(index) = serial.strip_prefix("vol-") {
-            let path = env
-                .get(&format!("vol-{index}-path"))
-                .context("missing storage mount path")?;
-            let errors = env
-                .get(&format!("vol-{index}-errors"))
-                .map(String::as_str)
-                .unwrap_or("continue");
-            crate::ensure!(
-                ["continue", "remount-ro", "panic"].contains(&errors),
-                "invalid ext2 error policy"
-            );
-            super::process::format(&device, environment)?;
-            volumes.push((device, path.clone(), "ext2", format!("errors={errors}")));
         }
     }
     crate::ensure!(!roots.is_empty(), "no task package block devices found");
-    for (key, size) in &env {
-        if let Some(index) = key
-            .strip_prefix("vol-")
-            .and_then(|s| s.strip_suffix("-size"))
-        {
-            let size = size.parse::<u64>()?;
-            let path = env
-                .get(&format!("vol-{index}-path"))
-                .context("missing RAM volume path")?;
-            volumes.push((
+    for volume in &config.volumes {
+        let (device, kind, options) = match &volume.kind {
+            StartupVolumeKind::Storage { serial, errors } => {
+                let mut device = None;
+                for name in fs::read_dir("/sys/class/block")? {
+                    if fs::read_to_string(format!("/sys/class/block/{name}/serial"))
+                        .is_ok_and(|value| value.trim() == serial)
+                    {
+                        device = Some(format!("/dev/{name}"));
+                        break;
+                    }
+                }
+                let device = device.context("missing storage block device")?;
+                super::process::format(&device, environment)?;
+                (device, "ext2", format!("errors={errors}"))
+            }
+            StartupVolumeKind::Ram { size } => (
                 String::from("tmpfs"),
-                path.clone(),
                 "tmpfs",
                 format!("mode=0700,size={size}"),
-            ));
-        }
+            ),
+        };
+        volumes.push((device, volume.path.clone(), kind, options));
     }
     if let Some((device, _, kind, options)) = volumes.iter().find(|v| v.1 == "/") {
         mount(device, "/mnt/overlay", kind, Flags::NODEV, options)?;
@@ -217,9 +220,7 @@ pub fn prepare(environment: &[CString]) -> Result<()> {
         0o644,
     )?
     .write_all(b"nameserver 1.1.1.1\nnameserver 8.8.8.8\n")?;
-    if let Some(hostname) = env.get("hostname") {
-        rustix::system::sethostname(hostname.as_bytes())?;
-    }
+    rustix::system::sethostname(config.hostname.as_bytes())?;
     super::network::loopback()?;
     Ok(())
 }

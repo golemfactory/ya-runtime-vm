@@ -17,14 +17,17 @@ pub(crate) fn stderr_file() -> io::Result<File> {
 #[cfg(target_os = "linux")]
 const BLOCKED_SYSCALLS_X86_64: &[i64] = &[
     // Socket creation, binding, listening, and outbound connections
-    // (all network endpoints are pre-bound/connected before harden_process,
-    // and guest-agent vsock uses in-memory streams)
+    // Only the isolated filesystem worker installs this filter. Its IPC socket
+    // is inherited; the VM/SDK process remains unrestricted.
     41, // socket
     42, // connect
     49, // bind
     50, // listen
     53, // socketpair
-    // Process creation via exec / fork (threads via clone/clone3 remain allowed)
+    // The filesystem worker is single-threaded and never creates children.
+    56,  // clone
+    435, // clone3
+    // Process execution / fork
     57,  // fork
     58,  // vfork
     59,  // execve
@@ -58,6 +61,20 @@ const BLOCKED_SYSCALLS_X86_64: &[i64] = &[
     432, // fsmount
     433, // fspick
     442, // mount_setattr
+    // The synchronous filesystem worker never needs io_uring. Deny its
+    // alternate socket/open/connect paths as well as direct syscalls.
+    425, // io_uring_setup
+    426, // io_uring_enter
+    427, // io_uring_register
+    // Prevent a compromised worker from signaling its parent or other processes.
+    62,  // kill
+    129, // rt_sigqueueinfo
+    200, // tkill
+    234, // tgkill
+    297, // rt_tgsigqueueinfo
+    424, // pidfd_send_signal
+    434, // pidfd_open
+    438, // pidfd_getfd
     // Kernel / cross-process attack surface
     101, // ptrace
     163, // acct
@@ -153,6 +170,39 @@ mod tests {
             let socket_err = std::net::UdpSocket::bind("127.0.0.1:0")
                 .expect_err("socket creation must be blocked by seccomp");
             assert_eq!(socket_err.kind(), io::ErrorKind::PermissionDenied);
+
+            unsafe extern "C" {
+                fn syscall(number: std::ffi::c_long, ...) -> std::ffi::c_long;
+            }
+            // SAFETY: clone3 with a null argument must fail; the filter rejects
+            // it before argument validation. clone without CLONE_VM is fork-like.
+            assert_eq!(unsafe { syscall(435, std::ptr::null::<u8>(), 0usize) }, -1);
+            assert_eq!(
+                io::Error::last_os_error().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            let cloned = unsafe { syscall(56, 17usize, 0usize, 0usize, 0usize, 0usize) };
+            if cloned == 0 {
+                std::process::exit(99);
+            }
+            assert_eq!(cloned, -1, "clone must not create a child");
+            assert_eq!(
+                io::Error::last_os_error().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+
+            // SAFETY: signal zero only checks permission; io_uring's null
+            // parameters cannot create a usable ring even without the filter.
+            assert_eq!(unsafe { syscall(62, std::process::id(), 0u32) }, -1);
+            assert_eq!(
+                io::Error::last_os_error().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            assert_eq!(unsafe { syscall(425, 1u32, std::ptr::null::<u8>()) }, -1);
+            assert_eq!(
+                io::Error::last_os_error().kind(),
+                io::ErrorKind::PermissionDenied
+            );
 
             let exec_err = std::process::Command::new("/bin/sh")
                 .arg("-c")

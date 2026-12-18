@@ -14,17 +14,6 @@ use ya_runtime_sdk::runtime_api::deploy::ContainerVolume;
 
 const MAX_CONFIG_JSON_LEN: u32 = 1024 * 1024;
 
-pub(crate) fn validate_cmdline_token(name: &str, value: &str) -> anyhow::Result<()> {
-    if value.is_empty()
-        || value
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_ascii_control() || c == '"')
-    {
-        anyhow::bail!("Invalid {name} for kernel cmdline: {value:?}");
-    }
-    Ok(())
-}
-
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct DeploymentMount {
     pub name: String,
@@ -59,18 +48,6 @@ impl Deployment {
     where
         Input: AsyncRead + AsyncSeek + Unpin,
     {
-        validate_cmdline_token("hostname", &hostname)?;
-        for (path, mount) in &volume_override {
-            validate_cmdline_token("volume path", path)?;
-            if let VolumeMount::Storage {
-                errors: Some(errors),
-                ..
-            } = mount
-            {
-                validate_cmdline_token("volume errors policy", errors)?;
-            }
-        }
-
         let json_len: u32 = {
             let mut buf = [0; 8];
             input.seek(SeekFrom::End(-8)).await?;
@@ -161,6 +138,34 @@ impl Deployment {
         })
     }
 
+    pub fn startup_config(&self) -> ya_vm_agent_protocol::StartupConfig {
+        use ya_vm_agent_protocol::{StartupConfig, StartupVolume, StartupVolumeKind};
+        StartupConfig {
+            hostname: self.hostname.clone(),
+            volumes: self
+                .mounts
+                .iter()
+                .enumerate()
+                .filter_map(|(index, mount)| {
+                    let kind = match &mount.mount {
+                        VolumeMount::Host {} => return None,
+                        VolumeMount::Storage { errors, .. } => StartupVolumeKind::Storage {
+                            serial: format!("vol-{index}"),
+                            errors: errors.clone().unwrap_or_else(|| "continue".into()),
+                        },
+                        VolumeMount::Ram { size } => StartupVolumeKind::Ram {
+                            size: size.as_u64(),
+                        },
+                    };
+                    Some(StartupVolume {
+                        path: mount.guest_path.clone(),
+                        kind,
+                    })
+                })
+                .collect(),
+        }
+    }
+
     pub fn env(&self) -> Vec<&str> {
         self.config
             .env
@@ -205,8 +210,52 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
+    #[test]
+    fn startup_config_keeps_storage_serials_and_literal_paths() {
+        use ya_vm_agent_protocol::StartupVolumeKind;
+        let deployment = Deployment {
+            hostname: "golem".into(),
+            mounts: vec![
+                DeploymentMount {
+                    name: "ram".into(),
+                    guest_path: "/".into(),
+                    mount: VolumeMount::Ram {
+                        size: "128MiB".parse().unwrap(),
+                    },
+                },
+                DeploymentMount {
+                    name: "disk".into(),
+                    guest_path: "/output with spaces/\"quoted\"".into(),
+                    mount: VolumeMount::Storage {
+                        size: "16MiB".parse().unwrap(),
+                        preallocate: None,
+                        errors: None,
+                    },
+                },
+            ],
+            ..Default::default()
+        };
+        let config = deployment.startup_config();
+        assert_eq!(config.hostname, "golem");
+        assert_eq!(config.volumes[0].path, "/");
+        assert_eq!(
+            config.volumes[0].kind,
+            StartupVolumeKind::Ram {
+                size: 128 * 1024 * 1024
+            }
+        );
+        assert_eq!(config.volumes[1].path, deployment.mounts[1].guest_path);
+        assert_eq!(
+            config.volumes[1].kind,
+            StartupVolumeKind::Storage {
+                serial: "vol-1".into(),
+                errors: "continue".into(),
+            }
+        );
+    }
+
     #[tokio::test]
-    async fn rejects_oversized_footer_json_length_and_unsafe_cmdline_tokens() {
+    async fn rejects_oversized_footer_json_length() {
         let mut fake_image = vec![0u8; 32];
         // Footer claiming 99,999,999 bytes of JSON (> 1 MiB cap).
         fake_image.extend_from_slice(b"99999999");
@@ -221,10 +270,5 @@ mod tests {
         .await
         .unwrap_err();
         assert!(err.to_string().contains("exceeds maximum"));
-
-        for bad in ["", "golem init=/bin/sh", "golem\n", "golem\"quote"] {
-            assert!(validate_cmdline_token("hostname", bad).is_err());
-        }
-        assert!(validate_cmdline_token("hostname", "golem-node_1").is_ok());
     }
 }

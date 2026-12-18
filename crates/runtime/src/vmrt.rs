@@ -117,7 +117,6 @@ pub async fn start_vmrt(
         rpc: rpc_recv,
         notify: notify_send,
     };
-    crate::host_platform::harden_process().context("applying host process security hardening")?;
     let mut runtime = launch_local_worker::<VmWorker>(params)
         .await
         .context("launching embedded OpenVMM worker")?;
@@ -154,6 +153,9 @@ pub async fn start_vmrt(
 
         {
             let mut ga = ga.lock().await;
+            ga.initialize(deployment.startup_config())
+                .await?
+                .map_err(|error| anyhow::anyhow!("Guest initialization failed: {error:?}"))?;
             for (idx, volume) in deployment.volumes.iter().enumerate() {
                 log::info!("Mounting guest volume {} at {}", idx, volume.path);
                 ga.mount(format!("mnt{}", idx).as_str(), volume.path.as_str())

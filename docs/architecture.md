@@ -27,6 +27,36 @@ channel, process output and child exits. Nonblocking pipes apply backpressure
 independently; `signalfd` delivers SIGCHLD so the agent can reap children,
 including orphaned processes.
 
+Boot first mounts the initramfs system filesystems and loads kernel modules so
+the agent can connect over virtio-vsock and send READY. The host then sends
+`Initialize` with the hostname and typed storage/RAM volume configuration.
+The agent prepares the task root and mounts those volumes before acknowledging
+initialization; only then does the host mount shared directories and issue
+workload commands. Kernel arguments contain only fixed boot options. Protocol
+version 4 requires rebuilding the runtime and guest initramfs together.
+
+## Shared-directory isolation on Linux
+
+Each virtio-fs share uses a single-threaded child launched with the same
+`ya-runtime-vm` executable in `--internal-fs-worker` mode, before Tokio starts.
+The parent transfers a pinned directory as stdin and a private Unix socket as
+stdout. The child closes inherited descriptors above stderr, clears ambient
+environment via the spawn configuration, applies Landlock to the share, then
+installs seccomp. It never creates threads, children, or network endpoints.
+The VM and SDK retain normal networking and can start subsequent VMs.
+
+FUSE IPC frames and replies are capped at 1 MiB + 4 KiB; the parent validates
+reply lengths and request IDs. IPC operations have a 30-second timeout.
+Startup or IPC failure kills and reaps the child; dropping the share also
+kills and reaps it. Session reset supports unmount/remount without a new process.
+Windows keeps the existing in-process filesystem service.
+
+Landlock ABI 3 (Linux 6.2 or a backport, with Landlock enabled) is required for
+Linux shares; startup fails if full enforcement is unavailable. Seccomp is
+defense in depth for the filesystem worker, not a sandbox around OpenVMM.
+Library embedders must ship `ya-runtime-vm` beside their executable; Cargo
+examples and tests locate it in the parent of `examples/` or `deps/`.
+
 ## Process exit and entrypoint shutdown
 
 Process exit notifications follow EOF and drained buffers on both stdout and

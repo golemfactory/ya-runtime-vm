@@ -3,6 +3,7 @@
 
 //! UDP/TCP Ethernet frame transport for the OpenVMM network backend.
 
+use anyhow::Context as _;
 use async_trait::async_trait;
 use futures::AsyncRead;
 use futures::AsyncWrite;
@@ -78,6 +79,7 @@ pub(crate) fn take_registered_endpoint(id: &str) -> anyhow::Result<SocketEndpoin
 pub struct SocketEndpoint {
     mode: SocketMode,
     local: SocketAddr,
+    remote: Option<SocketAddr>,
     prepared_socket: Mutex<Option<Socket>>,
 }
 
@@ -111,19 +113,18 @@ impl SocketEndpoint {
                 Some(socket)
             }
             SocketMode::TcpConnect => {
-                let remote_addr = remote.ok_or_else(|| {
-                    anyhow::anyhow!("TCP client endpoint requires a remote address")
-                })?;
-                let socket = frame_socket(remote_addr, Type::STREAM, Protocol::TCP)?;
-                socket.connect(&remote_addr.into())?;
-                local = socket_local_addr(&socket)?;
-                Some(socket)
+                anyhow::ensure!(
+                    remote.is_some(),
+                    "TCP client endpoint requires a remote address"
+                );
+                None
             }
         };
 
         Ok(Self {
             mode,
             local,
+            remote,
             prepared_socket: Mutex::new(prepared_socket),
         })
     }
@@ -246,10 +247,15 @@ impl SocketQueue {
                 Connection::Udp(PolledSocket::new(driver.as_ref(), socket)?)
             }
             SocketMode::TcpConnect => {
-                let socket = endpoint.take_prepared_socket()?;
+                let remote = endpoint
+                    .remote
+                    .context("TCP client endpoint requires a remote address")?;
+                let socket = frame_socket(remote, Type::STREAM, Protocol::TCP)?;
+                let mut socket = PolledSocket::new(driver.as_ref(), socket)?;
+                socket.connect(&remote.into()).await?;
                 Connection::Tcp {
                     listener: None,
-                    stream: Some(PolledSocket::new(driver.as_ref(), socket)?),
+                    stream: Some(socket),
                 }
             }
             SocketMode::TcpListen => {
@@ -557,6 +563,19 @@ impl Queue for SocketQueue {
 mod tests {
     use super::*;
     use pal_async::{DefaultDriver, async_test};
+
+    #[test]
+    fn tcp_endpoint_construction_defers_connect() {
+        // Port zero cannot accept a connection. Construction must still succeed:
+        // only the asynchronous queue setup may attempt network I/O.
+        let endpoint = SocketEndpoint::new(
+            SocketMode::TcpConnect,
+            "127.0.0.1:0".parse().unwrap(),
+            Some("127.0.0.1:0".parse().unwrap()),
+        )
+        .unwrap();
+        assert!(endpoint.prepared_socket.lock().is_none());
+    }
 
     struct Buffers {
         mem: guestmem::GuestMemory,
