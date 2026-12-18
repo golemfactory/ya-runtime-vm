@@ -10,3 +10,4 @@ crates = [
     "vm/devices/virtio/virtiofs",
 ]
 patch = "hypervisor-cpuid.patch"
+dependency_crates = ["openvmm/openvmm_resources"]

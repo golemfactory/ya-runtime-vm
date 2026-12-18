@@ -3,7 +3,7 @@
 The runtime uses OpenVMM **0.4.0**, pinned to commit
 `8a150698f4b8e39344f4c7099b53e20b5d54f72e`. The `virt_kvm` backend, its `kvm`
 ioctl wrapper, and the virtio device crates (`virtio`, `virtio_blk`,
-`virtio_vsock`, and `virtiofs`) are overridden from a generated checkout; their
+`virtio_vsock`, and `virtiofs`) and `openvmm_resources` are overridden from a generated checkout; their
 Rust sources are not copied into this repository.
 The existing FUSE and virtio-net overrides remain under `third_party/`.
 
@@ -18,11 +18,14 @@ verifies its exact commit, and applies
 [hypervisor-cpuid.patch](hypervisor-cpuid.patch). The resulting checkout lives
 under the ignored `build/openvmm/` directory.
 
-The task generates standalone manifests for both crates from the upstream
+The task generates standalone manifests for the configured crates from the upstream
 manifests and workspace settings. Their OpenVMM dependencies point to the same
 Git revision as the runtime. This avoids compiling separate path and Git copies
 of libraries such as `virt` and `guestmem`, whose Rust types would be incompatible.
-The generated crates join the runtime workspace so their tests use our lockfile.
+The generated device crates join the runtime workspace so their tests use our
+lockfile. `dependency_crates` stay outside the workspace: they are dependencies
+only, so workspace `--all-features` checks do not enable unrelated upstream
+backends such as TPM or MSHV.
 Build, formatting, lint, test, and packaging tasks prepare the checkout automatically.
 Run preparation explicitly before invoking Cargo directly on a fresh checkout.
 Git and network access are required for initial preparation.
@@ -130,3 +133,11 @@ bounds to the OpenVMM virtio crates:
 When upgrading, update all OpenVMM Git revisions in the Cargo manifests together
 with `config.toml`, rebase the patch, regenerate `Cargo.lock`, and run the build
 and test tasks. Retain the MIT notices in the upstream checkout and patch.
+
+## Unused SQLite backend
+
+The runtime does not use SQLite disks. The `openvmm_resources` override removes
+the optional SQLite disk resolver and its dependency, along with the unconditional
+`rusqlite` dependency that upstream uses to enable bundled SQLite. This keeps
+SQLite out of the runtime dependency graph and lockfile rather than updating an
+unused database library to address RUSTSEC-2026-0459.

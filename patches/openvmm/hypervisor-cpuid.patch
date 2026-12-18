@@ -1303,3 +1303,47 @@ index 31735e9..d27a546 100644
      #[test]
      fn only_recommends_apic_msrs_when_kvm_does() {
          let recommendation =
+diff --git a/openvmm/openvmm_resources/Cargo.toml b/openvmm/openvmm_resources/Cargo.toml
+--- a/openvmm/openvmm_resources/Cargo.toml
++++ b/openvmm/openvmm_resources/Cargo.toml
+@@ -44,7 +44,6 @@
+ disk_vhd1.workspace = true
+ disklayer_vhdx.workspace = true
+ disklayer_ram.workspace = true
+-disklayer_sqlite = { workspace = true, optional = true }
+ 
+ # Chipset devices
+ chipset.workspace = true
+@@ -100,13 +99,6 @@
+ openvmm_core.workspace = true
+ vnc_worker.workspace = true
+ 
+-[target.'cfg(not(target_os = "macos"))'.dependencies]
+-# DEVNOTE: don't enable bundled sqlite on macos, to work around missing macos
+-# runners in CI (and therefore, the need to cross-compile sqlite to macos from
+-# linux runners). Once this gap is resolved, switch over to use bundled sqlite
+-# on all platforms, to ensure consist sqlite behavior.
+-rusqlite = { workspace = true, features = ["bundled"] }
+-
+ [target.'cfg(target_arch = "x86_64")'.dependencies]
+ serial_16550.workspace = true
+ serial_debugcon.workspace = true
+@@ -136,6 +128,3 @@
+ [lints]
+ workspace = true
+ 
+-[package.metadata.xtask.unused-deps]
+-# see corresponding comment on the dep itself
+-ignored = ["rusqlite"]
+diff --git a/openvmm/openvmm_resources/src/lib.rs b/openvmm/openvmm_resources/src/lib.rs
+--- a/openvmm/openvmm_resources/src/lib.rs
++++ b/openvmm/openvmm_resources/src/lib.rs
+@@ -83,8 +83,6 @@
+ 
+     // Disk Layers
+     disklayer_ram::resolver::RamDiskLayerResolver,
+-    #[cfg(feature = "disklayer_sqlite")]
+-    disklayer_sqlite::resolver::SqliteDiskLayerResolver,
+     disklayer_vhdx::resolver::VhdxDiskLayerResolver,
+ 
+     // PCI devices
