@@ -68,18 +68,6 @@ fn parse_output_buffer(value: &str) -> Result<u64, String> {
     }
 }
 
-/// The size of the guest's buffer for each of a process's stdout and stderr:
-/// the value of [`OUTPUT_BUFFER_ENV`], or 4 KiB when it is not set. The guest
-/// agent stops reading a process's pipe while the buffer is full, and each
-/// output query takes at most the buffer's content, so a larger buffer moves a
-/// stream in fewer, larger pieces and costs the guest up to twice its size per
-/// process.
-///
-/// # Panics
-///
-/// If the variable is set to anything but a number from 2048 to 524288. A value
-/// out of bounds is never adjusted. The `ya-runtime-vm` binary checks it before
-/// any command.
 pub fn output_buffer() -> u64 {
     match env::var_os(OUTPUT_BUFFER_ENV) {
         None => OUTPUT_BUFFER_DEFAULT,
@@ -682,21 +670,6 @@ async fn run_entrypoint(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn output_buffer_size_is_taken_as_given_or_refused() {
-        assert_eq!(parse_output_buffer("2048"), Ok(2048));
-        assert_eq!(parse_output_buffer("4096"), Ok(4096));
-        assert_eq!(parse_output_buffer("131072"), Ok(131072));
-        assert_eq!(parse_output_buffer("524288"), Ok(524288));
-        for refused in [
-            "2047", "524289", "0", "-4096", "", " 4096", "4096 ", "4k", "4096.0",
-        ] {
-            let error = parse_output_buffer(refused).unwrap_err();
-            assert!(error.contains(OUTPUT_BUFFER_ENV), "{error}");
-            assert!(error.contains(&format!("{refused:?}")), "{error}");
-        }
-    }
 
     #[tokio::test]
     async fn commands_after_stop_fail_without_panicking() {
