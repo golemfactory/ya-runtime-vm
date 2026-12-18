@@ -74,7 +74,7 @@ impl RemoteShare {
         let mut worker = Worker { stream, child };
         let mut ready = [0];
         worker.stream.read_exact(&mut ready).context(
-            "filesystem worker failed to initialize its sandbox (requires Landlock ABI 3)",
+            "filesystem worker did not become ready; its error output has the cause (the sandbox requires Landlock ABI 3)",
         )?;
         anyhow::ensure!(ready == [1], "invalid filesystem worker handshake");
         Ok(Self(Mutex::new(Some(worker))))
