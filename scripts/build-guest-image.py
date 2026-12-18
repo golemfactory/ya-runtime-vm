@@ -18,9 +18,9 @@ import third_party_notices
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
 DEST = ROOT / "build/guest"
-KERNEL_RELEASE = "6.18.67-0-virt"
-KERNEL_URL = "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/linux-virt-6.18.67-r0.apk"
-KERNEL_SHA256 = "4b03cec8fcfaceab1f1fcae958e0d3b2502318554d2c44b990b012a834c9284f"
+KERNEL_RELEASE = "6.18.68-0-virt"
+KERNEL_URL = "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/linux-virt-6.18.68-r0.apk"
+KERNEL_SHA256 = "56f14abc0bc3f3c04596e2728dc4a5492c99baae835c88d2c21fe83f205eae37"
 # virtio, virtio_pci, virtio_mmio and ipv6 are built into this kernel.
 MODULES = [
     "net/core/failover", "drivers/net/net_failover",
