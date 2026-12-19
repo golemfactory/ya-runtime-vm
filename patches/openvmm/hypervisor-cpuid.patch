@@ -988,15 +988,15 @@ index 38d28b9..491fb3d 100644
 +#[cfg(test)]
 +mod memory_shutdown_tests {
 +    use super::*;
-+    use futures::{FutureExt, task::noop_waker};
++    use futures::FutureExt;
 +
 +    #[test]
 +    fn local_full_shutdown_completes_pending_reads_and_closes_with_live_peer() {
 +        for buffered in [false, true] {
 +            for events in [PollEvents::IN, PollEvents::HUP] {
 +                let (relay, peer) = RelaySocket::pair();
-+                let waker = noop_waker();
-+                let mut cx = TaskContext::from_waker(&waker);
++                let waker = Waker::noop();
++                let mut cx = TaskContext::from_waker(waker);
 +                let mut wait = Box::pin(relay.inner.await_ready(InterestSlot::Read, events));
 +                assert!(wait.as_mut().poll(&mut cx).is_pending());
 +                if buffered {
