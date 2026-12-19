@@ -88,6 +88,33 @@ The Linux native CI job grants its runner account access to `/dev/kvm` and runs
 `vm-test` as a required step. The Windows job builds and tests native code;
 executing the VM test there requires a WHP-capable host.
 
+## Running in a container
+
+On an x86-64 Linux host, pass `--device /dev/kvm` to Docker. For a non-root
+process, add the numeric group that owns the device. Run this from the unpacked
+Linux release directory with `ya-runtime-vm.json` and `ya-runtime-vm/` in it.
+
+```sh
+docker run --rm --device /dev/kvm \
+  --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /dev/kvm)" \
+  --mount "type=bind,src=$PWD/ya-runtime-vm,dst=/vm,readonly" \
+  ubuntu:24.04 /vm/ya-runtime-vm test
+```
+
+With rootless Podman and crun, use `podman run` and replace both `--user` and
+`--group-add` above with `--group-add keep-groups`. The host user must have
+read/write access to the device. Check `id` and `ls -l /dev/kvm` on the host
+if the container reports a permission error.
+
+The host kernel must provide Landlock ABI 3 for the shared output directory.
+The container profile must allow the worker to install its Landlock and seccomp
+rules. Keep the default Docker security profile when testing.
+
+To repeat the Docker CI checks, run `bash scripts/test-docker.sh` after
+`mise run vm-test`. The script runs the self-test as root and the three VM
+integration cases as an unprivileged user. The containers have only loopback
+networking. The script reuses the native bundle and saves logs alongside it.
+
 ## Linux guest stops unexpectedly
 
 OpenVMM can report a fatal hypervisor error as `SingleStep` even when no debugger

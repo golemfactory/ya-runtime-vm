@@ -85,6 +85,10 @@ jobs:
       - name: OpenVMM integration tests
         if: runner.os == 'Linux'
         run: mise run vm-test
+      - name: Docker integration tests with /dev/kvm
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: bash scripts/test-docker.sh
       - name: VM boot and runtime logs
         if: runner.os == 'Linux' && always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
