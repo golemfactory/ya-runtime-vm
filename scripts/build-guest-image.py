@@ -10,6 +10,7 @@ import stat
 import struct
 import subprocess
 import tarfile
+import urllib.error
 import urllib.request
 
 import third_party_notices
@@ -53,14 +54,32 @@ def formatter(cache):
             subprocess.run(["docker", "rm", "-f", container], check=True)
     return binary.read_bytes()
 
+def current_kernel():
+    """Return the linux-virt version that the pinned Alpine repository now offers."""
+    index = KERNEL_URL.rsplit("/", 1)[0] + "/APKINDEX.tar.gz"
+    with urllib.request.urlopen(index, timeout=60) as response:
+        data = response.read()
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as package:
+        text = package.extractfile("APKINDEX").read().decode()
+    entries = (dict(line.split(":", 1) for line in block.splitlines()) for block in text.split("\n\n"))
+    return next(entry["V"] for entry in entries if entry.get("P") == "linux-virt")
+
 def main():
     DEST.mkdir(parents=True, exist_ok=True)
     cache = TARGET / "guest-image"
     cache.mkdir(parents=True, exist_ok=True)
     apk = cache / Path(KERNEL_URL).name
     if not apk.exists():
-        with urllib.request.urlopen(KERNEL_URL, timeout=60) as response:
-            apk.write_bytes(response.read())
+        try:
+            with urllib.request.urlopen(KERNEL_URL, timeout=60) as response:
+                apk.write_bytes(response.read())
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+            # Alpine deletes the previous build whenever the kernel is updated.
+            raise SystemExit(f"Kernel APK not found: {KERNEL_URL}\nThe Alpine index now has linux-virt "
+                             f"{current_kernel()}; update KERNEL_RELEASE, KERNEL_URL and KERNEL_SHA256 "
+                             "in scripts/build-guest-image.py.") from None
     if hashlib.sha256(apk.read_bytes()).hexdigest() != KERNEL_SHA256:
         apk.unlink()
         raise SystemExit("Kernel APK checksum verification failed")
