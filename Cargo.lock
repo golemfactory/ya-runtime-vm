@@ -3856,6 +3856,7 @@ dependencies = [
  "storvsp",
  "uidevices",
  "vhost_user_frontend",
+ "virt_hvf",
  "virt_kvm",
  "virt_whp",
  "virtio",
@@ -6237,6 +6238,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "virt_hvf"
+version = "0.0.0"
+source = "git+https://github.com/microsoft/openvmm.git?rev=8a150698f4b8e39344f4c7099b53e20b5d54f72e#8a150698f4b8e39344f4c7099b53e20b5d54f72e"
+dependencies = [
+ "aarch64defs",
+ "anyhow",
+ "build_rs_guest_arch",
+ "guestmem",
+ "hv1_emulator",
+ "hv1_hypercall",
+ "hvdef",
+ "inspect",
+ "memory_range",
+ "open_enum",
+ "parking_lot",
+ "thiserror 2.0.21",
+ "tracelimit",
+ "tracing",
+ "virt",
+ "virt_support_gic",
+ "vm_topology",
+ "vmcore",
+]
+
+[[package]]
 name = "virt_kvm"
 version = "0.0.0"
 dependencies = [
@@ -6306,6 +6332,20 @@ dependencies = [
  "vm_topology",
  "vmcore",
  "x86defs",
+]
+
+[[package]]
+name = "virt_support_gic"
+version = "0.0.0"
+source = "git+https://github.com/microsoft/openvmm.git?rev=8a150698f4b8e39344f4c7099b53e20b5d54f72e#8a150698f4b8e39344f4c7099b53e20b5d54f72e"
+dependencies = [
+ "aarch64defs",
+ "inspect",
+ "memory_range",
+ "parking_lot",
+ "tracelimit",
+ "tracing",
+ "vm_topology",
 ]
 
 [[package]]

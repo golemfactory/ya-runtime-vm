@@ -25,25 +25,38 @@ jobs:
       - run: mise run audit
 
   guest:
-    name: Linux guest image
-    runs-on: ubuntu-24.04
+    name: Linux guest image (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - run: mise run openvmm-prepare
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: guest
+          key: guest-${{ matrix.arch }}
           cache-on-failure: true
       - run: mise run lint-workflows
+        if: matrix.arch == 'x86_64'
+      - name: Install SquashFS tools for the ARM64 self-test
+        if: matrix.arch == 'aarch64'
+        run: sudo apt-get update && sudo apt-get install -y squashfs-tools
       - run: mise run guest-lint
       - run: mise run guest-image
       - run: mise run vm-probe-build
       - run: mise run fetch-self-test
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: linux-guest
+          name: linux-guest-${{ matrix.arch }}
           path: |
+            build/guest/architecture
             build/guest/vmlinuz-virt
             build/guest/initramfs.cpio.gz
             build/guest/self-test.gvmi
@@ -59,12 +72,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2022]
+        include:
+          - os: ubuntu-24.04
+            guest: x86_64
+          - os: windows-2022
+            guest: x86_64
+          - os: macos-15
+            guest: aarch64
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: linux-guest
+          name: linux-guest-${{ matrix.guest }}
           path: build/guest
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         if: runner.os == 'Windows'
@@ -77,6 +96,19 @@ jobs:
         if: runner.os == 'Linux'
         run: mise run ci-setup-linux
       - run: mise run ci
+        if: runner.os != 'macOS'
+      - run: mise run ci-macos
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
+      - name: OpenVMM on Apple Silicon when HVF is available
+        if: runner.os == 'macOS'
+        run: |
+          if [[ "$(sysctl -n kern.hv_support)" == 1 ]]; then
+            mise run vm-test
+          else
+            echo "::notice::Runner has no nested virtualization. Skipping HVF boot."
+          fi
       - name: Enable KVM for the Linux VM tests
         if: runner.os == 'Linux'
         run: |
@@ -90,10 +122,10 @@ jobs:
         timeout-minutes: 5
         run: bash scripts/test-docker.sh
       - name: VM boot and runtime logs
-        if: runner.os == 'Linux' && always()
+        if: runner.os != 'Windows' && always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: vm-test-linux-logs
+          name: vm-test-${{ matrix.guest }}-logs
           path: target/vm-test/*.stderr.log
           if-no-files-found: ignore
       - run: mise run package
@@ -120,3 +152,20 @@ jobs:
             releases/*.sha256
             releases/*.deb
           if-no-files-found: error
+
+  packslip:
+    name: Verify Packslip for all three platforms
+    needs: native
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: runtime-*
+          merge-multiple: true
+          path: releases
+      - name: Verify the archives and test signing offline
+        run: |
+          (cd releases && sha256sum --check ./*.sha256)
+          python3 scripts/packslip-manifest.py
+          bash scripts/test-packslip.sh

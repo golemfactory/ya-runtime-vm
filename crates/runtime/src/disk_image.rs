@@ -66,7 +66,14 @@ fn mark_sparse(file: &std::fs::File, sparse: bool) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
+fn reserve_range(file: std::fs::File, len: u64) -> io::Result<()> {
+    // Darwin's fallocate emulation also sets the file length. Initialize only
+    // the requested prefix, keeping the sparse tail at the configured size.
+    write_zeroes(file, len)
+}
+
+#[cfg(target_os = "linux")]
 fn reserve_range(file: std::fs::File, len: u64) -> io::Result<()> {
     use rustix::fs::{FallocateFlags, fallocate};
     use rustix::io::Errno;

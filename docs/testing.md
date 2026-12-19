@@ -20,8 +20,8 @@ mise run guest-image
 
 The guest's native test harness uses `std`; `guest-lint` separately checks the
 `no_std` executable. The `guest` profile enables fat LTO, strips symbols and
-aborts on panic. CI builds and tests the native workspace on Linux and Windows,
-and builds the shared guest image on Linux.
+aborts on panic. CI builds and tests the native workspace on Linux and Windows
+and the runtime on macOS. Linux runners build separate x86_64 and ARM64 guests.
 
 Check `Cargo.lock` against the current RustSec advisory database separately:
 
@@ -79,7 +79,7 @@ Boot/runtime stderr is saved under `target/vm-test/*.stderr.log` (or under
 `CARGO_TARGET_DIR`). On failure the command prints the final 60 log lines; CI
 also uploads these logs even when the VM test fails.
 
-On Windows, copy the Linux-generated `build/guest/` files, including
+On Windows and macOS, copy the matching Linux-generated `build/guest/` files, including
 `vm-test-probe`, before running the same command. Build this additional workload
 on Linux with `mise run vm-probe-build`. It is a test fixture, separate from the
 freestanding PID 1 agent, and is not included in release packages.
@@ -87,6 +87,8 @@ freestanding PID 1 agent, and is not included in release packages.
 The Linux native CI job grants its runner account access to `/dev/kvm` and runs
 `vm-test` as a required step. The Windows job builds and tests native code;
 executing the VM test there requires a WHP-capable host.
+The macOS job runs `vm-test` only if the runner exposes HVF. Check its log
+for a skipped boot before treating a green build as a successful VM run.
 
 ## Running in a container
 

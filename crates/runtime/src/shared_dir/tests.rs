@@ -417,6 +417,15 @@ fn host_symlinks_hardlinks_and_fifos_are_not_exported() {
     symlink(temp.path().join("outside"), share.join("symlink")).unwrap();
     symlink("missing", share.join("dangling")).unwrap();
     std::fs::hard_link(temp.path().join("outside"), share.join("hardlink")).unwrap();
+    #[cfg(target_os = "macos")]
+    assert!(
+        std::process::Command::new("/usr/bin/mkfifo")
+            .arg(share.join("fifo"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    #[cfg(target_os = "linux")]
     rustix::fs::mknodat(
         rustix::fs::CWD,
         share.join("fifo"),

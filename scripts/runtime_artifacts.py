@@ -1,5 +1,7 @@
 """Locations and link checks shared by native packaging and VM validation."""
 import os
+import platform
+import plistlib
 from pathlib import Path
 import struct
 import re
@@ -9,12 +11,44 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
 LINUX_TARGET = "x86_64-unknown-linux-musl"
+HOSTS = {
+    "linux": ("linux", "x86_64", LINUX_TARGET),
+    "win32": ("windows", "x86_64", "x86_64-pc-windows-msvc"),
+    "darwin": ("macos", "aarch64", "aarch64-apple-darwin"),
+}
+
+
+def host():
+    if sys.platform not in HOSTS:
+        raise SystemExit(f"Unsupported host: {sys.platform}")
+    info = HOSTS[sys.platform]
+    machine = platform.machine().lower()
+    if {"amd64": "x86_64", "arm64": "aarch64"}.get(machine, machine) != info[1]:
+        raise SystemExit(f"Unsupported host CPU for {info[0]}: {machine}")
+    return info
 
 
 def release_dir():
-    if sys.platform == "linux":
-        return TARGET / LINUX_TARGET / "release"
-    return TARGET / "x86_64-pc-windows-msvc" / "release"
+    return TARGET / host()[2] / "release"
+
+
+def verify_guest():
+    arch = (ROOT / "build/guest/architecture").read_text().strip()
+    if arch != host()[1]:
+        raise SystemExit(f"Wrong Linux guest for {host()[0]}: {arch}")
+
+
+def sign_macos(path):
+    """Grant HVF to the staged executable only. This is an ad-hoc signature."""
+    with Path(path).open("rb") as binary:
+        if binary.read(8) != bytes.fromhex("cffaedfe0c000001"):
+            raise SystemExit(f"Expected an ARM64 Mach-O executable: {path}")
+    subprocess.run(["codesign", "--force", "--sign", "-", "--entitlements",
+                    ROOT / "packaging/hypervisor.entitlements", path], check=True)
+    subprocess.run(["codesign", "--verify", "--strict", path], check=True)
+    entitlements = subprocess.check_output(["codesign", "-d", "--entitlements", "-", "--xml", path])
+    if plistlib.loads(entitlements).get("com.apple.security.hypervisor") is not True:
+        raise SystemExit(f"Missing Hypervisor.framework entitlement: {path}")
 
 
 def require_static_linux(path):

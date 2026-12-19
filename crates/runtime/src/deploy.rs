@@ -14,6 +14,29 @@ use ya_runtime_sdk::runtime_api::deploy::ContainerVolume;
 
 const MAX_CONFIG_JSON_BYTES: u32 = 1024 * 1024;
 
+// GVMI predates multi-architecture images. Only a missing field means legacy x86.
+#[derive(Default, Deserialize, Debug, PartialEq)]
+enum ImageArch {
+    #[default]
+    #[serde(rename = "x86_64", alias = "amd64")]
+    X86_64,
+    #[serde(rename = "aarch64", alias = "arm64")]
+    Aarch64,
+}
+
+#[derive(Deserialize)]
+struct ImageMetadata {
+    #[serde(default)]
+    arch: ImageArch,
+}
+
+fn image_arch(json: &[u8]) -> serde_json::Result<&'static str> {
+    Ok(match serde_json::from_slice::<ImageMetadata>(json)?.arch {
+        ImageArch::X86_64 => "x86_64",
+        ImageArch::Aarch64 => "aarch64",
+    })
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct DeploymentMount {
     pub name: String,
@@ -70,6 +93,12 @@ impl Deployment {
             "Invalid ContainerConfig crc32 sum"
         );
 
+        let arch = image_arch(&json)?;
+        let expected = std::env::consts::ARCH;
+        anyhow::ensure!(
+            arch == expected,
+            "GVMI architecture {arch} does not match guest {expected}"
+        );
         let config: ContainerConfig = serde_json::from_str(std::str::from_utf8(&json)?)?;
 
         let mut volumes = parse_volumes(config.volumes.as_ref());
@@ -270,10 +299,39 @@ mod tests {
 
     #[tokio::test]
     async fn accepts_config_at_size_limit() {
-        let mut json = br#"{"Env":["KEY=value"]}"#.to_vec();
+        let mut json = serde_json::to_vec(&serde_json::json!({
+            "arch": std::env::consts::ARCH, "Env": ["KEY=value"]
+        }))
+        .unwrap();
         json.resize(MAX_CONFIG_JSON_BYTES as usize, b' ');
         let deployment = deploy(&trailer(&json)).await.unwrap();
         assert_eq!(deployment.env(), ["KEY=value"]);
+    }
+
+    #[test]
+    fn image_architecture_is_explicit_except_for_legacy_x86() {
+        assert_eq!(image_arch(b"{}").unwrap(), "x86_64");
+        assert_eq!(image_arch(br#"{"arch":"amd64"}"#).unwrap(), "x86_64");
+        assert_eq!(image_arch(br#"{"arch":"arm64"}"#).unwrap(), "aarch64");
+        assert!(image_arch(br#"{"arch":"mips"}"#).is_err());
+        assert!(image_arch(br#"{"arch":null}"#).is_err());
+        assert!(image_arch(br#"{"arch":"amd64","arch":"arm64"}"#).is_err());
+    }
+
+    #[tokio::test]
+    async fn rejects_images_for_the_other_guest_architecture() {
+        let other = if cfg!(target_arch = "aarch64") {
+            "x86_64"
+        } else {
+            "aarch64"
+        };
+        let json = serde_json::to_vec(&serde_json::json!({"arch":other})).unwrap();
+        let err = deploy(&trailer(&json)).await.unwrap_err();
+        assert!(err.to_string().contains("does not match guest"));
+        assert_eq!(
+            deploy(&trailer(b"{}")).await.is_ok(),
+            cfg!(target_arch = "x86_64")
+        );
     }
 
     #[tokio::test]

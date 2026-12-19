@@ -9,8 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "https://github.com/golemfactory/ya-runtime-vm"
 STANDARD = ROOT / "packaging/licenses"
 TAG = "v" + tomllib.loads((ROOT / "crates/runtime/Cargo.toml").read_text())["package"]["version"]
-# Both packages ship the same guest image; list the host crates for both platforms.
-TARGETS = ("x86_64-unknown-linux-musl", "x86_64-pc-windows-msvc")
+TARGETS = ("x86_64-unknown-linux-musl", "x86_64-pc-windows-msvc", "aarch64-apple-darwin",
+           "aarch64-unknown-linux-musl")
 SHIPPED = ("ya-runtime-vm", "ya-vm-guest-agent")
 LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|notice|unlicense)", re.IGNORECASE)
 
@@ -107,7 +107,8 @@ def components(pkginfo, openssl):
             f"Source: https://github.com/openssl/openssl/tree/openssl-{openssl['version'].split('+')[-1]}",
         ], Path(openssl["manifest_path"]).parent / "openssl/LICENSE.txt"),
         ("Self-test task image (self-test.gvmi)", "see source", [
-            f"Source: {self_test[1]}/tree/{self_test[2]}",
+            (f"Source: {REPOSITORY}/blob/{TAG}/guest/self-test.rs"
+             if kernel["arch"] == "aarch64" else f"Source: {self_test[1]}/tree/{self_test[2]}"),
         ], None),
     ]
 

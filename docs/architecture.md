@@ -5,7 +5,7 @@ Yagna / exe-unit
        |
        | Yagna runtime API
        v
-ya-runtime-vm                         Host: Linux / KVM or Windows / WHP
+ya-runtime-vm                         Host: Linux / KVM, Windows / WHP, macOS / HVF
   +-- Rust runtime and embedded OpenVMM
   |     +-- virtio-blk  --> task images and storage disks
   |     +-- virtio-fs   --> dedicated host data directories
@@ -56,7 +56,7 @@ FUSE IPC frames and replies are capped at 1 MiB + 4 KiB; the parent validates
 reply lengths and request IDs. IPC operations have a 30-second timeout.
 Startup or IPC failure kills and reaps the child; dropping the share also
 kills and reaps it. Session reset supports unmount/remount without a new process.
-Windows keeps the existing in-process filesystem service.
+Windows and macOS use the in-process filesystem service.
 
 Landlock ABI 3 (Linux 6.2 or a backport, with Landlock enabled) is required for
 Linux shares; startup fails if full enforcement is unavailable. Seccomp is

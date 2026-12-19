@@ -1,6 +1,6 @@
 //! Host handle operations and portable name restrictions for directory exports.
 use super::Object;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use cap_fs_ext::DirExt;
 use cap_fs_ext::MetadataExt;
 #[cfg(windows)]
@@ -18,7 +18,7 @@ pub(crate) fn open_root(work_dir: &Path, name: &str) -> io::Result<File> {
     let name = component(name.as_bytes()).map_err(io::Error::other)?;
     // Only this trusted host-supplied work directory uses ambient authority.
     let parent = Dir::open_ambient_dir(work_dir, cap_std::ambient_authority())?;
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     let file = parent.open_dir_nofollow(name)?.into_std_file();
     #[cfg(windows)]
     let file = {
@@ -51,7 +51,7 @@ pub(crate) fn open_root(work_dir: &Path, name: &str) -> io::Result<File> {
 /// lock for the whole operation, rather than preventing rename/rmdir for the
 /// lifetime of a cached FUSE inode.
 pub(super) fn lock_directory(file: &File) -> lx::Result<Dir> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     let file = file.try_clone()?;
     #[cfg(windows)]
     let file = reopen_directory(
@@ -122,7 +122,7 @@ fn reopen_directory(file: &File, access: u32, share_delete: bool) -> io::Result<
 }
 
 pub(super) fn sync_directory(file: &File) -> lx::Result<()> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     let handle = reopen(file, true, false)?;
     #[cfg(windows)]
     let handle = {
@@ -222,6 +222,18 @@ pub(super) fn pin(parent: &Dir, name: &OsStr) -> lx::Result<Object> {
         .map_err(io::Error::from)?;
         File::from(fd)
     };
+    #[cfg(target_os = "macos")]
+    let file = {
+        use rustix::fs::{Mode, OFlags, openat};
+        // Darwin has no O_PATH. Refuse special files before opening, then
+        // recheck the pinned handle below. Never block if replaced by a FIFO.
+        check_metadata(&parent.symlink_metadata(name)?)?;
+        let flags = OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK;
+        let fd = openat(parent, name, flags | OFlags::RDWR, Mode::empty())
+            .or_else(|_| openat(parent, name, flags | OFlags::RDONLY, Mode::empty()))
+            .map_err(io::Error::from)?;
+        File::from(fd)
+    };
     #[cfg(windows)]
     let file = {
         use cap_std::fs::OpenOptionsExt;
@@ -263,6 +275,17 @@ pub(super) fn reopen(file: &File, read: bool, write: bool) -> lx::Result<File> {
             .write(write)
             .open(format!("/proc/self/fd/{}", file.as_raw_fd()))?)
     }
+    #[cfg(target_os = "macos")]
+    {
+        use rustix::fs::{OFlags, fcntl_getfl};
+        // Keep the original capability even after rename or unlink. SharedDir
+        // serializes seek + I/O and checks each FUSE handle's access flags.
+        let flags = fcntl_getfl(file).map_err(io::Error::from)?;
+        if (write && !flags.contains(OFlags::RDWR)) || (read && flags.contains(OFlags::WRONLY)) {
+            return Err(lx::Error::EACCES);
+        }
+        Ok(file.try_clone()?)
+    }
     #[cfg(windows)]
     {
         use cap_fs_ext::Reopen;
@@ -275,7 +298,7 @@ pub(super) fn reopen(file: &File, read: bool, write: bool) -> lx::Result<File> {
 }
 
 pub(super) fn reopen_for_times(file: &File) -> lx::Result<File> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         reopen(file, true, false)
     }
@@ -304,7 +327,7 @@ pub(super) fn reopen_for_times(file: &File) -> lx::Result<File> {
 }
 
 pub(super) fn remove_entry(parent: &Dir, name: &OsStr, directory: bool) -> lx::Result<()> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         if directory {
             parent.remove_dir(name)?;
@@ -349,7 +372,7 @@ pub(super) fn rename_entry(
     target: &Dir,
     new_name: &OsStr,
 ) -> lx::Result<()> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         parent.rename(name, target, new_name)?;
         Ok(())

@@ -9,7 +9,7 @@ use net_backend_resources::mac_address::MacAddress;
 use openvmm_defs::config::{
     ArchTopologyConfig, Config, LinuxDirectBootMode, LinuxIsolationConfig, LoadMode, MemoryConfig,
     NumaNode, NumaTopology, PcieDeviceConfig, PcieRootComplexConfig, ProcessorTopologyConfig,
-    VpAssignment, X86TopologyConfig,
+    VpAssignment,
 };
 #[cfg(target_os = "linux")]
 use openvmm_defs::config::{PcieMmioRangeConfig, PciePortConfig};
@@ -49,18 +49,36 @@ pub(crate) fn build_config(
         "stderr".to_owned(),
     )
     .into_resource();
-    let chipset_builder = VmManifestBuilder::new(
-        BaseChipsetType::UnenlightenedLinuxDirect,
+    #[cfg(target_arch = "x86_64")]
+    let (machine, topology, cmdline, boot_mode, rng_bus) = (
         MachineArch::X86_64,
-    )
-    .with_serial([Some(serial), None, None, None]);
+        ArchTopologyConfig::X86(Default::default()),
+        "console=ttyS0 panic=1",
+        LinuxDirectBootMode::Acpi,
+        openvmm_defs::config::VirtioBus::Pci,
+    );
+    #[cfg(target_arch = "aarch64")]
+    let (machine, topology, cmdline, boot_mode, rng_bus) = (
+        MachineArch::Aarch64,
+        ArchTopologyConfig::Aarch64(Default::default()),
+        "console=ttyAMA0 panic=1",
+        LinuxDirectBootMode::DeviceTree,
+        openvmm_defs::config::VirtioBus::Mmio,
+    );
+    let chipset_builder =
+        VmManifestBuilder::new(BaseChipsetType::UnenlightenedLinuxDirect, machine).with_serial([
+            Some(serial),
+            None,
+            None,
+            None,
+        ]);
     let layout = chipset_builder.layout_config();
     let mut chipset = chipset_builder
         .build()
         .context("building OpenVMM chipset")?;
     // OpenVMM's Linux-direct chipset does not expose a PCI bus by default.
     // Virtio PCI devices need both the bus and its legacy INTx route.
-    chipset.chipset.with_generic_pci_bus = true;
+    chipset.chipset.with_generic_pci_bus = cfg!(target_arch = "x86_64");
 
     let mut virtio_devices: Vec<(
         openvmm_defs::config::VirtioBus,
@@ -139,7 +157,7 @@ pub(crate) fn build_config(
     }
 
     let nvidia_path = runtime_dir.join("nvidia-files.squashfs");
-    if nvidia_path.exists() {
+    if cfg!(target_arch = "x86_64") && nvidia_path.exists() {
         let disk = open_file_disk(&nvidia_path, true).context("opening NVIDIA driver image")?;
         virtio_devices.push((
             openvmm_defs::config::VirtioBus::Pci,
@@ -153,7 +171,7 @@ pub(crate) fn build_config(
     }
 
     virtio_devices.push((
-        openvmm_defs::config::VirtioBus::Pci,
+        rng_bus,
         virtio_resources::rng::VirtioRngHandle.into_resource(),
     ));
     let mem_size = u64::try_from(deployment.mem_mib)
@@ -171,10 +189,10 @@ pub(crate) fn build_config(
                 File::open(runtime_dir.join("initramfs.cpio.gz"))
                     .context("opening guest initramfs")?,
             ),
-            cmdline: "console=ttyS0 panic=1".into(),
+            cmdline: cmdline.into(),
             enable_serial: true,
             isolation: LinuxIsolationConfig::None,
-            boot_mode: LinuxDirectBootMode::Acpi,
+            boot_mode,
             smbios: Box::default(),
         },
         floppy_disks: Vec::new(),
@@ -208,7 +226,7 @@ pub(crate) fn build_config(
             proc_count,
             vps_per_socket: None,
             enable_smt: Some(false),
-            arch: Some(ArchTopologyConfig::X86(X86TopologyConfig::default())),
+            arch: Some(topology),
         },
         hypervisor: Default::default(),
         chipset: chipset.chipset,

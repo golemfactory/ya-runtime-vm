@@ -20,6 +20,7 @@ pub fn mount(source: &str, target: &str, kind: &str, flags: Flags, data: &str) -
     Ok(())
 }
 const MODULES: &[&str] = &[
+    "virtio_mmio",
     "failover",
     "net_failover",
     "virtio_net",
@@ -31,6 +32,9 @@ const MODULES: &[&str] = &[
     "vmw_vsock_virtio_transport",
     "mbcache",
     "ext2",
+    "crc16",
+    "jbd2",
+    "ext4",
     "squashfs",
     "overlay",
     "af_packet",

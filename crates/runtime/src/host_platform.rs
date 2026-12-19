@@ -132,6 +132,10 @@ pub(crate) fn harden_process() -> io::Result<()> {
 }
 
 pub(crate) fn hypervisor() -> anyhow::Result<Resource<hypervisor_resources::HypervisorKind>> {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        Ok(hypervisor_resources::HvfHandle.into_resource())
+    }
     #[cfg(target_os = "linux")]
     {
         use anyhow::Context;

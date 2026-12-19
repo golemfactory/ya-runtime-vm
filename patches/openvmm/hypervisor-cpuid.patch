@@ -1011,6 +1011,58 @@ index 38d28b9..491fb3d 100644
 +        }
 +    }
 +}
+diff --git a/vm/devices/virtio/virtiofs/Cargo.toml b/vm/devices/virtio/virtiofs/Cargo.toml
+--- a/vm/devices/virtio/virtiofs/Cargo.toml
++++ b/vm/devices/virtio/virtiofs/Cargo.toml
+@@ -5,6 +5,9 @@
+ name = "virtiofs"
+ edition.workspace = true
+ rust-version.workspace = true
+ 
++[lib]
++path = "src/device.rs"
++
+ [dependencies]
+ virtio.workspace = true
+diff --git a/vm/devices/virtio/virtiofs/src/device.rs b/vm/devices/virtio/virtiofs/src/device.rs
+new file mode 100644
+--- /dev/null
++++ b/vm/devices/virtio/virtiofs/src/device.rs
+@@ -0,0 +1,12 @@
++// Copyright (c) Microsoft Corporation.
++// Licensed under the MIT License.
++
++#![expect(missing_docs)]
++
++// The transport is portable. On macOS ya-runtime-vm supplies its own
++// Fuse implementation instead of the Linux/Windows lxutil filesystem.
++pub mod virtio;
++mod virtio_util;
++
++#[cfg(any(windows, target_os = "linux"))]
++include!("lib.rs");
+diff --git a/vm/devices/virtio/virtiofs/src/lib.rs b/vm/devices/virtio/virtiofs/src/lib.rs
+--- a/vm/devices/virtio/virtiofs/src/lib.rs
++++ b/vm/devices/virtio/virtiofs/src/lib.rs
+@@ -1,9 +1,6 @@
+ // Copyright (c) Microsoft Corporation.
+ // Licensed under the MIT License.
+ 
+-#![expect(missing_docs)]
+-#![cfg(any(windows, target_os = "linux"))]
+-
+ mod aggregate;
+ mod file;
+ mod inode;
+@@ -13,8 +10,6 @@
+ #[cfg(windows)]
+ mod section;
+ mod util;
+-pub mod virtio;
+-mod virtio_util;
+ 
+ #[cfg(windows)]
+ pub use section::SectionFs;
 diff --git a/vm/devices/virtio/virtiofs/src/virtio.rs b/vm/devices/virtio/virtiofs/src/virtio.rs
 index a66fbe4..84ec543 100644
 --- a/vm/devices/virtio/virtiofs/src/virtio.rs
@@ -1024,6 +1076,15 @@ index a66fbe4..84ec543 100644
              u32::from_le_bytes(
                  config[offset..offset + 4]
                      .try_into()
+@@ -415,7 +415,7 @@
+     }
+ }
+ 
+-#[cfg(test)]
++#[cfg(all(test, any(windows, target_os = "linux")))]
+ mod tests {
+     use super::*;
+     use crate::VirtioFs;
 @@ -476,4 +476,13 @@ async fn with_num_request_queues_accepts_value_in_range(driver: DefaultDriver) {
          assert_eq!(device.config.num_request_queues, 3);
          assert_eq!(device.traits().max_queues, 4);

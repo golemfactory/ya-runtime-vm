@@ -96,7 +96,7 @@ mise run build-release
 ```
 
 Build the shared guest assets on Linux using `guest-image` and `fetch-self-test`,
-then copy `vmlinuz-virt`, `initramfs.cpio.gz`, `self-test.gvmi` and
+then copy `architecture`, `vmlinuz-virt`, `initramfs.cpio.gz`, `self-test.gvmi` and
 `THIRD-PARTY-NOTICES.txt` into `build/guest/` in the Windows checkout. Package
 them with the native executable:
 
@@ -105,8 +105,43 @@ mise run package
 ```
 
 The Windows package is a `.zip` archive with a `.sha256` checksum in `releases/`.
-CI follows the same model: one Linux guest build supplies assets to both native
-platform builds. PCI device assignment is currently Linux only.
+Linux and Windows share the x86_64 guest. PCI device assignment is Linux only.
+
+## macOS on Apple Silicon
+
+On an ARM64 Linux machine with Docker, a C compiler and `squashfs-tools`, run
+`mise run guest-image`, `mise run fetch-self-test` and `mise run vm-probe-build`.
+Copy the contents of `build/guest/` to the same directory on the Mac.
+Alternatively, extract the `linux-guest-aarch64` CI artifact there.
+The guest build unpacks Alpine's EFI zboot payload to a raw Linux Image.
+It builds the ARM64 agent, formatter and self-test workload on ARM64 Linux.
+
+On macOS 13 or later with Xcode command line tools, run the following commands.
+
+```sh
+export MACOSX_DEPLOYMENT_TARGET=13.0
+mise run ci-macos
+mise run vm-test
+mise run package
+```
+
+The test and package steps sign staged binaries with the Hypervisor.framework
+entitlement. This local ad-hoc signature does not provide Developer ID trust.
+Run `ya-runtime-vm test` from the extracted runtime directory on a Mac with HVF
+to check the packaged VM. Use a matching Linux ARM64 GVMI for tasks.
+
+## Packslip
+
+The release workflow verifies the version, checksums, descriptor and required
+files in all three archives. It signs `packslip.sigstore.json` with the GitHub
+Actions identity and uploads it with the archives before publishing the draft.
+Use a `v<semver>` tag for discovery. The Linux and Windows archive names remain
+compatible with existing download URLs. The Linux executable is static.
+
+Each Packslip entry points to the executable inside the complete archive.
+Preserve the adjacent `runtime/` assets. The Debian package remains a separate
+installer. Pull requests verify all archives with a temporary local test key.
+They do not receive release signing permissions.
 
 ## OpenSSL dependency
 

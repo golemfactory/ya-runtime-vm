@@ -4,7 +4,7 @@ on:
     tags: ['v*', 'pre-rel-*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -15,6 +15,9 @@ jobs:
   publish:
     name: Publish validated runtime packages
     needs: build
+    permissions:
+      contents: write
+      id-token: write
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -25,13 +28,23 @@ jobs:
           merge-multiple: true
           path: releases
       - name: Verify release version and checksums
+        id: release
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME#pre-rel-}"
           VERSION="${VERSION#v}"
-          mise exec -- python -c 'import tomllib,sys; assert tomllib.load(open("crates/runtime/Cargo.toml","rb"))["package"]["version"] == sys.argv[1], "tag differs from Cargo version"' "$VERSION"
+          mise exec -- python scripts/packslip-manifest.py --tag "$GITHUB_REF_NAME"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           cd releases
           sha256sum --check ./*.sha256
+      - name: Sign release manifest with GitHub OIDC
+        uses: jdx/packslip@9c99dc0dc4b5607684826dfbb1ffbb1cb27f2041 # v1.12.1
+        with:
+          version: ${{ steps.release.outputs.version }}
+          manifest: releases/release.toml
+          artifacts: releases/*.tar.gz releases/*.zip
+          attest: "false"
+          upload: "false"
       - name: Publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,7 +60,7 @@ jobs:
               mise exec -- gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes
             fi
           fi
-          mise exec -- gh release upload "$GITHUB_REF_NAME" releases/*.tar.gz releases/*.zip releases/*.deb releases/*.sha256 --clobber
+          mise exec -- gh release upload "$GITHUB_REF_NAME" releases/*.tar.gz releases/*.zip releases/*.deb releases/*.sha256 packslip/packslip.sigstore.json --clobber
           if [[ "$VERSION" == *-* || "$GITHUB_REF_NAME" == pre-rel-* ]]; then
             mise exec -- gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false
           else

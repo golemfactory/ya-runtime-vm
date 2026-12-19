@@ -82,11 +82,8 @@ vm_resource = { git = "https://github.com/microsoft/openvmm.git", rev = "8a15069
 vm_manifest_builder = { git = "https://github.com/microsoft/openvmm.git", rev = "8a150698f4b8e39344f4c7099b53e20b5d54f72e" }
 vmgs_resources = { git = "https://github.com/microsoft/openvmm.git", rev = "8a150698f4b8e39344f4c7099b53e20b5d54f72e" }
 virtio_vsock = { git = "https://github.com/microsoft/openvmm.git", rev = "8a150698f4b8e39344f4c7099b53e20b5d54f72e" }
-# "crossbeam-channel" and "macos_fsevent" are default features. 
-# Remove `macos_fsevent` if `macos` build will get dropped.
 notify = { version = "6.0", features = ["crossbeam-channel", "macos_fsevent"] }
 rand = "0.8"
-raw-cpuid = "10.7"
 serde = { version = "^1.0", features = ["derive"] }
 serde_json = "1.0.157"
 socket2 = { version = "0.6", features = ["all"] }
@@ -115,6 +112,13 @@ tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "=1.1.4", features = ["fs", "process", "thread"] }
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+raw-cpuid = "10.7"
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+openvmm_crypto = { package = "crypto", git = "https://github.com/microsoft/openvmm.git", rev = "8a150698f4b8e39344f4c7099b53e20b5d54f72e", features = ["openssl", "vendored"] }
+openvmm_resources = { git = "https://github.com/microsoft/openvmm.git", rev = "8a150698f4b8e39344f4c7099b53e20b5d54f72e", features = ["virt_hvf"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Embedded core does not select a crypto backend as the OpenVMM CLI does.
