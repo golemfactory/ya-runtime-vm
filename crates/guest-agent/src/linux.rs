@@ -35,7 +35,7 @@ pub unsafe fn run(envp: *mut *mut u8) -> crate::error::Result<()> {
             current = current.add(1);
         }
     }
-    boot::prepare(&environment)?;
+    boot::prepare_transport()?;
     let fd = rustix::net::socket_with(
         AddressFamily::VSOCK,
         SocketType::STREAM,

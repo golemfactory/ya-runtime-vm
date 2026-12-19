@@ -1,9 +1,10 @@
 # OpenVMM KVM CPUID override
 
 The runtime uses OpenVMM **0.4.0**, pinned to commit
-`8a150698f4b8e39344f4c7099b53e20b5d54f72e`. The `virt_kvm` backend and its small
-`kvm` ioctl wrapper are overridden from a generated checkout; their Rust sources
-are not copied into this repository.
+`8a150698f4b8e39344f4c7099b53e20b5d54f72e`. The `virt_kvm` backend, its `kvm`
+ioctl wrapper, and the virtio device crates (`virtio`, `virtio_blk`,
+`virtio_vsock`, and `virtiofs`) and `openvmm_resources` are overridden from a generated checkout; their
+Rust sources are not copied into this repository.
 The existing FUSE and virtio-net overrides remain under `third_party/`.
 
 ## Preparation
@@ -17,11 +18,14 @@ verifies its exact commit, and applies
 [hypervisor-cpuid.patch](hypervisor-cpuid.patch). The resulting checkout lives
 under the ignored `build/openvmm/` directory.
 
-The task generates standalone manifests for both crates from the upstream
+The task generates standalone manifests for the configured crates from the upstream
 manifests and workspace settings. Their OpenVMM dependencies point to the same
 Git revision as the runtime. This avoids compiling separate path and Git copies
 of libraries such as `virt` and `guestmem`, whose Rust types would be incompatible.
-The generated crates join the runtime workspace so their tests use our lockfile.
+The generated device crates join the runtime workspace so their tests use our
+lockfile. `dependency_crates` stay outside the workspace: they are dependencies
+only, so workspace `--all-features` checks do not enable unrelated upstream
+backends such as TPM or MSHV.
 Build, formatting, lint, test, and packaging tasks prepare the checkout automatically.
 Run preparation explicitly before invoking Cargo directly on a fresh checkout.
 Git and network access are required for initial preparation.
@@ -105,6 +109,35 @@ KVM leaves when disabled. They run without `/dev/kvm` and are also included
 in `mise run test` on Linux. A guest boot on an AMD KVM host is still required to
 confirm that the reported MSR probes disappear in that environment.
 
+## Virtio bounds and hardening
+
+In addition to the KVM CPUID policy, `hypervisor-cpuid.patch` applies defensive
+bounds to the OpenVMM virtio crates:
+
+- `virtio`: rejects indirect descriptor tables whose entry count would overflow
+  `u16` (`QueueError::TooLong`) and rejects `VIRTIO_DESC_F_INDIRECT` on entry `0`
+  of an indirect descriptor table (`QueueError::DoubleIndirect`).
+- `virtio_blk`: bounds request `data_len` to `16 MiB` and bounce-buffer slow-path
+  allocations to `DEFAULT_SEG_MAX * PAGE_SIZE` (`254 * 4096` bytes). It advertises
+  `VIRTIO_BLK_F_SIZE_MAX` with 4096-byte segments so negotiated requests fit.
+- `virtio_vsock`: bounds host-to-guest bounce buffer allocations in
+  `handle_host_data` to `min(peer_free, TX_BUF_SIZE)` and adds
+  `VirtioVsockDevice::new_in_memory` / `RelaySocket::pair` (`MemoryStream`) so
+  in-process guest-agent communication runs entirely in memory without host Unix
+  domain sockets or temporary directories. Local full shutdown completes read
+  and close waits regardless of buffered data or the peer remaining open.
+- `virtiofs`: checks `offset + 4 <= config.len()` in `read_registers_u32` so
+  unaligned config reads near the end of `virtio_fs_config` return `0` instead
+  of panicking.
+
 When upgrading, update all OpenVMM Git revisions in the Cargo manifests together
 with `config.toml`, rebase the patch, regenerate `Cargo.lock`, and run the build
 and test tasks. Retain the MIT notices in the upstream checkout and patch.
+
+## Unused SQLite backend
+
+The runtime does not use SQLite disks. The `openvmm_resources` override removes
+the optional SQLite disk resolver and its dependency, along with the unconditional
+`rusqlite` dependency that upstream uses to enable bundled SQLite. This keeps
+SQLite out of the runtime dependency graph and lockfile rather than updating an
+unused database library to address RUSTSEC-2026-0459.

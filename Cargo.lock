@@ -1095,6 +1095,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "disk_hook"
+version = "0.0.0"
+source = "git+https://github.com/microsoft/openvmm.git?rev=8a150698f4b8e39344f4c7099b53e20b5d54f72e#8a150698f4b8e39344f4c7099b53e20b5d54f72e"
+dependencies = [
+ "disk_backend",
+ "disklayer_ram",
+ "inspect",
+ "scsi_buffers",
+]
+
+[[package]]
 name = "disk_layered"
 version = "0.0.0"
 source = "git+https://github.com/microsoft/openvmm.git?rev=8a150698f4b8e39344f4c7099b53e20b5d54f72e#8a150698f4b8e39344f4c7099b53e20b5d54f72e"
@@ -1303,18 +1314,6 @@ dependencies = [
  "event-listener",
  "pin-project-lite",
 ]
-
-[[package]]
-name = "fallible-iterator"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
-
-[[package]]
-name = "fallible-streaming-iterator"
-version = "0.1.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
 name = "fast_select"
@@ -1565,12 +1564,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
-name = "foldhash"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
-
-[[package]]
 name = "foreign-types"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1587,9 +1580,9 @@ checksum = "00b0228411908ca8685dba7fc2cdd70ec9990a6e753e89b6ac91a84c40fbaf4b"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -2054,24 +2047,6 @@ name = "hashbrown"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1"
-
-[[package]]
-name = "hashbrown"
-version = "0.15.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
-dependencies = [
- "foldhash",
-]
-
-[[package]]
-name = "hashlink"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7382cf6263419f2d8df38c55d7da83da5c18aef87fc7a7fc1fb1e344edfe14c1"
-dependencies = [
- "hashbrown 0.15.5",
-]
 
 [[package]]
 name = "hcl_compat_uefi_nvram_resources"
@@ -2902,17 +2877,6 @@ name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
-
-[[package]]
-name = "libsqlite3-sys"
-version = "0.35.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "133c182a6a2c87864fe97778797e46c7e999672690dc9fa3ee8e241aa4a9c13f"
-dependencies = [
- "cc",
- "pkg-config",
- "vcpkg",
-]
 
 [[package]]
 name = "linkme"
@@ -3852,7 +3816,6 @@ dependencies = [
 [[package]]
 name = "openvmm_resources"
 version = "0.0.0"
-source = "git+https://github.com/microsoft/openvmm.git?rev=8a150698f4b8e39344f4c7099b53e20b5d54f72e#8a150698f4b8e39344f4c7099b53e20b5d54f72e"
 dependencies = [
  "build_rs_guest_arch",
  "chipset",
@@ -3884,7 +3847,6 @@ dependencies = [
  "nvme",
  "nvme_test",
  "openvmm_core",
- "rusqlite",
  "scsidisk",
  "serial_16550",
  "serial_core",
@@ -4609,20 +4571,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rusqlite"
-version = "0.37.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "165ca6e57b20e1351573e3729b958bc62f0e48025386970b6e4d29e7a7e71f3f"
-dependencies = [
- "bitflags 2.13.2",
- "fallible-iterator",
- "fallible-streaming-iterator",
- "hashlink",
- "libsqlite3-sys",
- "smallvec",
-]
-
-[[package]]
 name = "rustc_version"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4890,13 +4838,15 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.109"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb0652c533506ad7a2e353cce269330d6afd8bdfb6d75e0ace5b35aacbd7b9e9"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
- "ryu",
+ "memchr",
  "serde",
+ "serde_core",
+ "zmij",
 ]
 
 [[package]]
@@ -5745,7 +5695,6 @@ checksum = "cc463cd8deddc3770d20f9852143d50bf6094e640b485cb2e189a2099085ff45"
 dependencies = [
  "bytes",
  "futures-core",
- "futures-io",
  "futures-sink",
  "pin-project-lite",
  "tokio",
@@ -6053,9 +6002,9 @@ dependencies = [
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
@@ -6422,7 +6371,6 @@ dependencies = [
 [[package]]
 name = "virtio"
 version = "0.0.0"
-source = "git+https://github.com/microsoft/openvmm.git?rev=8a150698f4b8e39344f4c7099b53e20b5d54f72e#8a150698f4b8e39344f4c7099b53e20b5d54f72e"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6437,6 +6385,8 @@ dependencies = [
  "parking_lot",
  "pci_core",
  "pci_resources",
+ "task_control",
+ "test_with_tracing",
  "thiserror 2.0.21",
  "tracelimit",
  "virtio_resources",
@@ -6449,18 +6399,20 @@ dependencies = [
 [[package]]
 name = "virtio_blk"
 version = "0.0.0"
-source = "git+https://github.com/microsoft/openvmm.git?rev=8a150698f4b8e39344f4c7099b53e20b5d54f72e#8a150698f4b8e39344f4c7099b53e20b5d54f72e"
 dependencies = [
  "anyhow",
  "async-trait",
  "disk_backend",
+ "disk_hook",
  "futures",
  "guestmem",
  "inspect",
  "inspect_counters",
  "pal_async",
+ "pal_event",
  "scsi_buffers",
  "task_control",
+ "test_with_tracing",
  "tracelimit",
  "unicycle",
  "virtio",
@@ -6625,12 +6577,13 @@ dependencies = [
 [[package]]
 name = "virtio_vsock"
 version = "0.0.0"
-source = "git+https://github.com/microsoft/openvmm.git?rev=8a150698f4b8e39344f4c7099b53e20b5d54f72e#8a150698f4b8e39344f4c7099b53e20b5d54f72e"
 dependencies = [
  "anyhow",
  "bitfield-struct 0.11.0",
  "futures",
+ "getrandom 0.4.3",
  "guestmem",
+ "guid",
  "hybrid_vsock",
  "inspect",
  "mesh",
@@ -6642,6 +6595,8 @@ dependencies = [
  "smallvec",
  "sparse_mmap",
  "task_control",
+ "tempfile",
+ "test_with_tracing",
  "tracelimit",
  "tracing",
  "unicycle",
@@ -6656,7 +6611,6 @@ dependencies = [
 [[package]]
 name = "virtiofs"
 version = "0.0.0"
-source = "git+https://github.com/microsoft/openvmm.git?rev=8a150698f4b8e39344f4c7099b53e20b5d54f72e#8a150698f4b8e39344f4c7099b53e20b5d54f72e"
 dependencies = [
  "anyhow",
  "fuse",
@@ -6668,8 +6622,11 @@ dependencies = [
  "ntapi",
  "pal",
  "pal_async",
+ "pal_event",
  "parking_lot",
  "task_control",
+ "tempfile",
+ "test_with_tracing",
  "tracing",
  "virtio",
  "virtio_resources",
@@ -8065,7 +8022,7 @@ dependencies = [
 
 [[package]]
 name = "ya-runtime-vm"
-version = "0.6.0"
+version = "0.6.1-rc1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8081,7 +8038,7 @@ dependencies = [
  "guestmem",
  "hypervisor_resources",
  "inspect",
- "libc",
+ "landlock",
  "log",
  "lx",
  "mesh",
@@ -8097,6 +8054,8 @@ dependencies = [
  "parking_lot",
  "rand",
  "raw-cpuid",
+ "rustix 1.1.4",
+ "seccompiler",
  "serde",
  "serde_json",
  "serial_core",
@@ -8106,15 +8065,14 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-byteorder",
- "tokio-util",
  "tracing",
- "unix_socket",
  "url",
  "uuid",
  "vfio_assigned_device_resources",
  "virtio",
  "virtio_net",
  "virtio_resources",
+ "virtio_vsock",
  "virtiofs",
  "vm_manifest_builder",
  "vm_resource",
@@ -8255,3 +8213,9 @@ name = "zlib-rs"
 version = "0.6.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b268e58e7c693d7c271f93ffc4ba3b380412554231c85bf61ca7af91042a4112"
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"

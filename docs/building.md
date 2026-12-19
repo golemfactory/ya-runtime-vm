@@ -6,7 +6,7 @@ Install [mise](https://mise.jdx.dev/) to use the commands below.
 
 | Host | Native build requirements | VM execution requirements |
 | --- | --- | --- |
-| Linux x86_64 | C/C++ compiler, Make, Perl and a musl C toolchain | Hardware virtualization and read/write access to `/dev/kvm` |
+| Linux x86_64 | C/C++ compiler, Make, Perl and a musl C toolchain | Hardware virtualization, read/write access to `/dev/kvm`, and Landlock ABI 3 for shared directories |
 | Windows x86_64 | MSVC developer environment and Perl | Windows Hypervisor Platform enabled |
 
 Building the Linux guest image requires a Linux host and Docker, unless you

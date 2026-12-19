@@ -44,6 +44,9 @@ The host needs hardware virtualization:
 - **Linux:** read/write access to `/dev/kvm`, usually through the `kvm` group,
   and KVM support for `KVM_CAP_ENFORCE_PV_FEATURE_CPUID`. Startup fails if this
   capability is unavailable; see the [enforced PV policy](patches/openvmm/README.md#enforced-pv-policy).
+  Shared directories and the self-test also require Landlock ABI 3 or later
+  on the host (Linux 6.2 or a backport with Landlock enabled).
+  See [Running in a container](docs/testing.md#running-in-a-container) for Docker and Podman.
 - **Windows:** the Windows Hypervisor Platform feature, then a reboot:
   `Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform`.
 
