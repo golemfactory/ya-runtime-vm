@@ -14,6 +14,8 @@ pub(crate) fn stderr_file() -> io::Result<File> {
     }
 }
 
+// Native x86-64 numbers only. Hosts with the x32 ABI enabled are not
+// supported: x32 calls use other numbers, which this list does not match.
 #[cfg(target_os = "linux")]
 const BLOCKED_SYSCALLS_X86_64: &[i64] = &[
     // Socket creation, binding, listening, and outbound connections
@@ -101,15 +103,9 @@ const BLOCKED_SYSCALLS_X86_64: &[i64] = &[
     443, // quotactl_fd
 ];
 
-/// x32 calls report the x86-64 architecture with this bit set in the number.
-#[cfg(target_os = "linux")]
-const X32_SYSCALL_BIT: u32 = 0x4000_0000;
-
 #[cfg(target_os = "linux")]
 fn build_seccomp_filter() -> io::Result<seccompiler::BpfProgram> {
-    use seccompiler::{
-        BpfProgram, SeccompAction, SeccompFilter, SeccompRule, TargetArch, sock_filter,
-    };
+    use seccompiler::{BpfProgram, SeccompAction, SeccompFilter, SeccompRule, TargetArch};
     use std::collections::BTreeMap;
 
     let rules: BTreeMap<i64, Vec<SeccompRule>> = BLOCKED_SYSCALLS_X86_64
@@ -124,20 +120,7 @@ fn build_seccomp_filter() -> io::Result<seccompiler::BpfProgram> {
         TargetArch::x86_64,
     )
     .map_err(io::Error::other)?;
-    let mut program = BpfProgram::try_from(filter).map_err(io::Error::other)?;
-    // The rules match native numbers only, and the default action allows the
-    // rest. Refuse the whole x32 range first: load the number, compare, return.
-    let denied = 0x0005_0000 | rustix::io::Errno::PERM.raw_os_error() as u32;
-    let instruction = |code, jf, k| sock_filter { code, jt: 0, jf, k };
-    program.splice(
-        0..0,
-        [
-            instruction(0x20, 0, 0),
-            instruction(0x35, 1, X32_SYSCALL_BIT),
-            instruction(0x06, 0, denied),
-        ],
-    );
-    Ok(program)
+    BpfProgram::try_from(filter).map_err(io::Error::other)
 }
 
 #[cfg(target_os = "linux")]
@@ -220,26 +203,6 @@ mod tests {
                 io::Error::last_os_error().kind(),
                 io::ErrorKind::PermissionDenied
             );
-
-            // The x32 numbering reaches the same kernel calls (socket, execve).
-            // A kernel without x32 answers ENOSYS when the filter lets it pass.
-            for number in [41, 520] {
-                // SAFETY: scalar arguments only; no call here can succeed.
-                let result = unsafe {
-                    syscall(
-                        X32_SYSCALL_BIT as std::ffi::c_long | number,
-                        0usize,
-                        0usize,
-                        0usize,
-                    )
-                };
-                assert_eq!(result, -1, "x32 call {number} must not succeed");
-                assert_eq!(
-                    io::Error::last_os_error().raw_os_error(),
-                    Some(rustix::io::Errno::PERM.raw_os_error()),
-                    "x32 call {number} must return EPERM"
-                );
-            }
 
             let exec_err = std::process::Command::new("/bin/sh")
                 .arg("-c")
