@@ -12,8 +12,8 @@ freestanding = ["dep:origin", "dep:talc"]
 ya-vm-agent-protocol = { path = "../agent-protocol", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# Origin 0.26.2 requires the runtime API exposed by rustix 1.1.4.
-rustix = { version = "=1.1.4", default-features = false, features = ["alloc", "fs", "mount", "net", "process", "thread", "system", "event", "pipe", "mm", "stdio", "runtime", "linux_5_1"] }
+# Pin the rustix runtime API used by Origin and the freestanding guest together.
+rustix = { version = "=1.1.6", default-features = false, features = ["alloc", "fs", "mount", "net", "process", "thread", "system", "event", "pipe", "mm", "stdio", "runtime", "linux_5_1"] }
 linux-raw-sys = { version = "0.12", default-features = false, features = ["general", "no_std", "netlink"] }
 origin = { version = "=0.26.2", default-features = false, features = ["origin-start", "eh-personality-continue"], optional = true }
 talc = { version = "=5.1.1", default-features = false, optional = true }
@@ -26,4 +26,4 @@ test = false
 bench = false
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-rustix = { version = "=1.1.4", default-features = false, features = ["std"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["std"] }
