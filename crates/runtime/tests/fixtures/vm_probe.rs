@@ -4,6 +4,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::{DirEntryExt, MetadataExt, PermissionsExt, symlink};
 use std::path::Path;
 
+#[cfg(target_arch = "x86_64")]
 mod pv_security;
 
 fn files(role: &str) {
@@ -213,6 +214,7 @@ fn main() {
             fs::remove_file("/tmp/size-check").unwrap();
             println!("VOLUMES_OK");
         }
+        #[cfg(target_arch = "x86_64")]
         Some("pv-security") => pv_security::run(),
         Some("network") => network(&args[2], [3, 4].map(|i| args[i].parse().unwrap())),
         Some("files") => files(&args[2]),

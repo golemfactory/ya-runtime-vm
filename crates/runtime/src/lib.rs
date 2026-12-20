@@ -1,3 +1,4 @@
+#[cfg(target_arch = "x86_64")]
 pub mod cpu;
 pub mod deploy;
 mod disk_image;
@@ -31,7 +32,6 @@ use url::Url;
 use ya_client_model::activity::exe_script_command::VolumeMount;
 
 use crate::{
-    cpu::CpuInfo,
     deploy::Deployment,
     guest_agent_comm::{RedirectFdType, RemoteCommandResult},
     vmrt::{RuntimeData, start_vmrt},
@@ -464,20 +464,31 @@ pub async fn stop(runtime_data: Arc<Mutex<RuntimeData>>) -> Result<(), server::E
 }
 
 fn offer(self_test_result: serde_json::Value) -> anyhow::Result<serde_json::Value> {
-    let cpu = CpuInfo::try_new()?;
-    let model = format!(
-        "Stepping {} Family {} Model {}",
-        cpu.model.stepping, cpu.model.family, cpu.model.model
-    );
+    #[cfg(target_arch = "x86_64")]
+    let (vendor, brand, model, capabilities) = {
+        let cpu = cpu::CpuInfo::try_new()?;
+        let model = format!(
+            "Stepping {} Family {} Model {}",
+            cpu.model.stepping, cpu.model.family, cpu.model.model
+        );
+        (cpu.model.vendor, cpu.model.brand, model, cpu.capabilities)
+    };
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let (vendor, brand, model, capabilities) =
+        ("Apple", "Apple Silicon", "ARM64", Vec::<String>::new());
+
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    let (vendor, brand, model, capabilities) = ("ARM", "AArch64", "ARM64", Vec::<String>::new());
 
     let mut runtime_capabilities = vec!["inet", "vpn", "manifest-support", "start-entrypoint"];
 
     let mut offer_template = serde_json::json!({
         "properties": {
-            "golem.inf.cpu.vendor": cpu.model.vendor,
-            "golem.inf.cpu.brand": cpu.model.brand,
+            "golem.inf.cpu.architecture": std::env::consts::ARCH,
+            "golem.inf.cpu.vendor": vendor,
+            "golem.inf.cpu.brand": brand,
             "golem.inf.cpu.model": model,
-            "golem.inf.cpu.capabilities": cpu.capabilities,
+            "golem.inf.cpu.capabilities": capabilities,
         },
         "constraints": ""
     });
@@ -640,9 +651,27 @@ async fn run_entrypoint(
     })
 }
 
+/// Handle the internal filesystem-worker mode before creating any runtime threads.
+/// The packaged runtime calls this before constructing its Tokio runtime.
+pub fn run_filesystem_worker_if_requested() -> anyhow::Result<bool> {
+    #[cfg(target_os = "linux")]
+    return shared_dir::run_if_requested();
+    #[cfg(not(target_os = "linux"))]
+    Ok(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offer_includes_guest_architecture() {
+        let offer = offer(serde_json::json!({})).unwrap();
+        assert_eq!(
+            offer["properties"]["golem.inf.cpu.architecture"],
+            std::env::consts::ARCH
+        );
+    }
 
     #[tokio::test]
     async fn commands_after_stop_fail_without_panicking() {

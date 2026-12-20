@@ -5,10 +5,10 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
-import sys
 import tomllib
 
-from runtime_artifacts import release_dir, require_static_linux, require_windows_standalone
+from runtime_artifacts import (host, release_dir, require_static_linux, require_windows_standalone,
+                               sign_macos, verify_guest)
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
@@ -18,8 +18,9 @@ version = tomllib.loads((root / "crates/runtime/Cargo.toml").read_text())["packa
 label = args.version or f"v{version}"
 if not label or any(c in label for c in "/\\") or label in (".", ".."):
     raise SystemExit("Invalid package version")
-windows = sys.platform == "win32"
-platform = "windows" if windows else "linux"
+platform, arch, _ = host()
+verify_guest()
+windows = platform == "windows"
 executable = "ya-runtime-vm.exe" if windows else "ya-runtime-vm"
 dest = root / "releases" / f"ya-runtime-vm-{platform}-{label}"
 assets = dest / "ya-runtime-vm/runtime"
@@ -27,9 +28,12 @@ assets.mkdir(parents=True, exist_ok=True)
 binary = release_dir() / executable
 if windows:
     require_windows_standalone(binary)
-else:
+elif platform == "linux":
     require_static_linux(binary)
-shutil.copy2(binary, dest / "ya-runtime-vm" / executable)
+staged = dest / "ya-runtime-vm" / executable
+shutil.copy2(binary, staged)
+if platform == "macos":
+    sign_macos(staged)
 for name in ("vmlinuz-virt", "initramfs.cpio.gz"):
     shutil.copy2(root / "build/guest" / name, assets / name)
 shutil.copy2(root / "build/guest/self-test.gvmi", assets / "self-test.gvmi")
@@ -46,5 +50,5 @@ for descriptor in descriptors:
             descriptor["supervisor-path"] = "exe-unit.exe"
 (dest / "ya-runtime-vm.json").write_text(json.dumps(descriptors, indent=2) + "\n")
 archive = Path(shutil.make_archive(str(dest), "zip" if windows else "gztar", dest.parent, dest.name))
-archive.with_name(archive.name + ".sha256").write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
+archive.with_name(archive.name + ".sha256").write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n", newline="\n")
 print(archive)

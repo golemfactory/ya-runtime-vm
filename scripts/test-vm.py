@@ -4,12 +4,14 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from collections import deque
 import os
+import platform
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 
-from runtime_artifacts import LINUX_TARGET, release_dir, require_static_linux, require_windows_standalone
+from runtime_artifacts import (host, release_dir, require_static_linux, require_windows_standalone,
+                               sign_macos, verify_guest)
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
@@ -38,7 +40,7 @@ def build_probe():
     if sys.platform != "linux":
         raise SystemExit("Build the Linux probe on Linux and copy build/guest/vm-test-probe here")
     PROBE.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["rustc", "--edition=2024", "--target=x86_64-unknown-linux-musl", "-O", "-C", "panic=abort", str(SOURCE), "-o", str(PROBE)], check=True)
+    subprocess.run(["rustc", "--edition=2024", f"--target={platform.machine()}-unknown-linux-musl", "-O", "-C", "panic=abort", str(SOURCE), "-o", str(PROBE)], check=True)
 
 
 def main():
@@ -48,6 +50,7 @@ def main():
     if args.build_probe:
         build_probe()
         return
+    verify_guest()
     if sys.platform == "linux":
         build_probe()
     assets = ["vmlinuz-virt", "initramfs.cpio.gz", "self-test.gvmi", "vm-test-probe"]
@@ -55,13 +58,11 @@ def main():
         if not (ROOT / "build/guest" / name).is_file():
             raise SystemExit(f"Missing build/guest/{name}; run mise run guest-image, fetch-self-test and vm-probe-build on Linux")
     pv_module = ROOT / "build/guest/test-msr.ko"
-    if sys.platform == "linux" and not pv_module.is_file():
+    test_x86_pv = sys.platform == "linux" and host()[1] == "x86_64"
+    if test_x86_pv and not pv_module.is_file():
         raise SystemExit("Missing build/guest/test-msr.ko; run mise run guest-image")
     command = ["cargo", "build", "--locked", "--release", "-p", "ya-runtime-vm", "--example", "vm_smoke", "--bin", "ya-runtime-vm"]
-    if sys.platform == "linux":
-        command += ["--target", LINUX_TARGET]
-    else:
-        command += ["--target", "x86_64-pc-windows-msvc"]
+    command += ["--target", host()[2]]
     subprocess.run(command, cwd=ROOT, check=True)
     suffix = ".exe" if sys.platform == "win32" else ""
     bundle = TARGET / "vm-test"
@@ -73,12 +74,14 @@ def main():
         binary = source / (name + suffix)
         if sys.platform == "linux":
             require_static_linux(binary)
-        else:
+        elif sys.platform == "win32":
             require_windows_standalone(binary)
         shutil.copy2(binary, bundle / (name + suffix))
+        if sys.platform == "darwin":
+            sign_macos(bundle / name)
     run_check([str(bundle / ("ya-runtime-vm" + suffix)), "test"], "self-test", 40, bundle)
     run_check([str(bundle / ("vm_smoke" + suffix)), str(PROBE), str(runtime / "self-test.gvmi")], "integration", 90, bundle)
-    if sys.platform == "linux":
+    if test_x86_pv:
         # Two separate processes/VMs, each exercising all four guest vCPUs.
         # Follow the hostile MSR probes with the normal I/O/network/exit checks.
         command = [str(bundle / "vm_smoke"), str(PROBE),

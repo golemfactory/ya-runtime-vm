@@ -7,9 +7,8 @@ use alloc::{string::String, vec::Vec};
 pub use postcard::Error as CodecError;
 use serde::{Deserialize, Serialize};
 
-// Version 3 adds `Network::mtu`. Postcard fields are positional, so older
-// peers cannot decode it; READY rejects the mismatch.
-pub const VERSION: u16 = 3;
+// Version 4 requires Initialize after READY, before workload commands.
+pub const VERSION: u16 = 4;
 pub const VSOCK_PORT: u32 = 1024;
 pub const MAX_FRAME: usize = 1024 * 1024;
 pub const OUTPUT_CHUNK: usize = 64 * 1024;
@@ -37,6 +36,7 @@ pub enum Message {
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Command {
+    Initialize(StartupConfig),
     Run(Run),
     Kill {
         id: u64,
@@ -56,6 +56,25 @@ pub enum Command {
         entries: Vec<(String, String)>,
     },
     Quit,
+}
+
+/// Configuration delivered over the agent connection, never through kernel arguments.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StartupConfig {
+    pub hostname: String,
+    pub volumes: Vec<StartupVolume>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StartupVolume {
+    pub path: String,
+    pub kind: StartupVolumeKind,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum StartupVolumeKind {
+    Storage { serial: String, errors: String },
+    Ram { size: u64 },
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -152,6 +171,30 @@ pub fn frame_len(bytes: [u8; 4]) -> Result<usize, FrameSizeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn startup_config_preserves_paths_without_cmdline_escaping() {
+        let message = Message::Request {
+            id: 1,
+            command: Command::Initialize(StartupConfig {
+                hostname: "golem".into(),
+                volumes: alloc::vec![
+                    StartupVolume {
+                        path: "/output with spaces/\"quoted\"".into(),
+                        kind: StartupVolumeKind::Storage {
+                            serial: "vol-1".into(),
+                            errors: "remount-ro".into(),
+                        },
+                    },
+                    StartupVolume {
+                        path: "/".into(),
+                        kind: StartupVolumeKind::Ram { size: 134217728 },
+                    },
+                ],
+            }),
+        };
+        assert_eq!(decode(&encode(&message).unwrap()).unwrap(), message);
+    }
+
     #[test]
     fn crc_rejects_a_corrupted_command() {
         let mut frame = encode(&Message::Request {

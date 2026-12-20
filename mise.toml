@@ -1,5 +1,5 @@
 [tools]
-rust = { version = "1.99.1", profile = "minimal", components = ["rustfmt", "clippy"], targets = ["x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"] }
+rust = { version = "1.99.1", profile = "minimal", components = ["rustfmt", "clippy"], targets = ["x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"] }
 protoc = "24.4"
 python = "3.12.13"
 cmake = "3.31.6"
@@ -39,8 +39,8 @@ run = ["cargo fmt --all -- --check", "rustfmt --edition 2024 --check crates/runt
 description = "Check all Rust targets with Clippy"
 depends = ["openvmm-prepare"]
 run = [
-    "cargo clippy --locked --workspace --exclude ya-vm-guest-agent --all-targets --all-features --target x86_64-unknown-linux-musl -- -D warnings",
-    "cargo clippy --locked -p ya-vm-guest-agent --lib --tests --target x86_64-unknown-linux-musl -- -D warnings",
+    "cargo clippy --locked --workspace --exclude ya-vm-guest-agent --all-targets --all-features --target $(uname -m)-unknown-linux-musl -- -D warnings",
+    "cargo clippy --locked -p ya-vm-guest-agent --lib --tests --target $(uname -m)-unknown-linux-musl -- -D warnings",
 ]
 
 run_windows = [
@@ -51,7 +51,7 @@ run_windows = [
 [tasks.test]
 description = "Run workspace tests"
 depends = ["openvmm-prepare", "test-build-tools"]
-run = "cargo test --locked --workspace --target x86_64-unknown-linux-musl"
+run = "cargo test --locked --workspace --target $(uname -m)-unknown-linux-musl"
 run_windows = "cargo test --locked --workspace --target x86_64-pc-windows-msvc"
 
 [tasks.audit]
@@ -62,25 +62,25 @@ run = "cargo audit"
 [tasks.build]
 description = "Build native runtime"
 depends = ["openvmm-prepare"]
-run = "cargo build --locked -p ya-runtime-vm --target x86_64-unknown-linux-musl"
+run = "cargo build --locked -p ya-runtime-vm --target $(uname -m)-unknown-linux-musl"
 run_windows = "cargo build --locked -p ya-runtime-vm --target x86_64-pc-windows-msvc"
 
 [tasks.build-release]
 description = "Build native release runtime"
 depends = ["openvmm-prepare"]
-run = "cargo build --locked --release -p ya-runtime-vm --target x86_64-unknown-linux-musl"
+run = "cargo build --locked --release -p ya-runtime-vm --target $(uname -m)-unknown-linux-musl"
 run_windows = "cargo build --locked --release -p ya-runtime-vm --target x86_64-pc-windows-msvc"
 
 [tasks.guest-build]
 description = "Build the static Linux guest agent"
 depends = ["openvmm-prepare"]
-run = "cargo rustc --locked --profile guest -p ya-vm-guest-agent --features freestanding --bin ya-vm-guest-agent --target x86_64-unknown-linux-musl -- -C relocation-model=static -C link-self-contained=no"
+run = "cargo rustc --locked --profile guest -p ya-vm-guest-agent --features freestanding --bin ya-vm-guest-agent --target $(uname -m)-unknown-linux-musl -- -C relocation-model=static -C link-self-contained=no"
 run_windows = "python -c \"raise SystemExit('Build the Linux guest on a Linux host')\""
 
 [tasks.guest-lint]
 description = "Check the actual freestanding Linux agent"
 depends = ["openvmm-prepare"]
-run = "cargo clippy --locked --profile guest -p ya-vm-guest-agent --features freestanding --bin ya-vm-guest-agent --target x86_64-unknown-linux-musl -- -D warnings"
+run = "cargo clippy --locked --profile guest -p ya-vm-guest-agent --features freestanding --bin ya-vm-guest-agent --target $(uname -m)-unknown-linux-musl -- -D warnings"
 run_windows = "python -c \"raise SystemExit('Check the Linux guest on a Linux host')\""
 
 [tasks.guest-image]
@@ -89,8 +89,18 @@ depends = ["guest-build"]
 run = "python scripts/build-guest-image.py"
 
 [tasks.fetch-self-test]
-description = "Fetch the pinned guest self-test image"
-run = "python scripts/fetch-self-test.py"
+description = "Prepare the self-test GVMI for the native Linux guest"
+run = "if [ $(uname -m) = aarch64 ]; then python scripts/build-arm-self-test.py; else python scripts/fetch-self-test.py; fi"
+run_windows = "python scripts/fetch-self-test.py"
+
+[tasks.ci-macos]
+description = "Test and package the Apple Silicon runtime with Hypervisor.framework"
+depends = ["openvmm-prepare"]
+run = [
+    "cargo clippy --locked -p ya-runtime-vm --target aarch64-apple-darwin --all-targets -- -D warnings",
+    "cargo test --locked -p ya-runtime-vm --target aarch64-apple-darwin --lib",
+    "cargo build --locked --release -p ya-runtime-vm --target aarch64-apple-darwin",
+]
 
 [tasks.package]
 description = "Package the native runtime with its Linux guest assets"
@@ -101,7 +111,7 @@ run = "python scripts/package-runtime.py"
 description = "Package the already-built Linux runtime as a Debian package"
 depends = ["openvmm-prepare"]
 tools = { "cargo:cargo-deb" = { version = "2.5.1", default-features = false } }
-run = "cargo deb --manifest-path crates/runtime/Cargo.toml --target x86_64-unknown-linux-musl --no-build"
+run = "cargo deb --manifest-path crates/runtime/Cargo.toml --target $(uname -m)-unknown-linux-musl --no-build"
 
 [tasks.sync-version]
 run = "python scripts/sync-runtime-version.py"

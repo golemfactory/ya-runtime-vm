@@ -78,6 +78,21 @@ impl Session {
         mapper: Option<&dyn Mapper>,
     ) {
         let unique = request.unique();
+        if let Some(result) = self.fs.dispatch_remote(&request) {
+            match result {
+                Ok(reply) => {
+                    self.initialized
+                        .store(request.opcode() != FUSE_DESTROY, atomic::Ordering::Release);
+                    if !reply.is_empty() {
+                        let _ = sender.send(&[io::IoSlice::new(&reply)]);
+                    }
+                }
+                Err(_) => {
+                    let _ = sender.send_error(unique, lx::Error::EIO.value());
+                }
+            }
+            return;
+        }
         let result = if self.is_initialized() {
             self.dispatch_helper(request, sender, mapper)
         } else {
