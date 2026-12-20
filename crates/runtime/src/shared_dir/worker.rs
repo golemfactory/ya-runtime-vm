@@ -248,13 +248,20 @@ pub(crate) fn run_if_requested() -> anyhow::Result<bool> {
 }
 
 fn close_inherited_descriptors() -> io::Result<()> {
-    // close_range is not exposed by rustix 1.1.4. Linux x86-64 is the supported
-    // runtime target. Invoke it before creating any owned worker descriptors.
+    // Close inherited descriptors before the worker opens its own files.
     unsafe extern "C" {
         fn syscall(number: std::ffi::c_long, ...) -> std::ffi::c_long;
     }
     // SAFETY: scalar syscall arguments; only the child process's fd >= 3 are closed.
-    if unsafe { syscall(436, 3u32, u32::MAX, 0u32) } < 0 {
+    if unsafe {
+        syscall(
+            linux_raw_sys::general::__NR_close_range.into(),
+            3u32,
+            u32::MAX,
+            0u32,
+        )
+    } < 0
+    {
         return Err(io::Error::last_os_error());
     }
     Ok(())

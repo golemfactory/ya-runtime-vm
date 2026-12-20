@@ -10,22 +10,23 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
-LINUX_TARGET = "x86_64-unknown-linux-musl"
+# (host OS, CPU) -> (archive label, Cargo target). Retain the Linux x86_64 URL.
 HOSTS = {
-    "linux": ("linux", "x86_64", LINUX_TARGET),
-    "win32": ("windows", "x86_64", "x86_64-pc-windows-msvc"),
-    "darwin": ("macos", "aarch64", "aarch64-apple-darwin"),
+    ("linux", "x86_64"): ("linux", "x86_64-unknown-linux-musl"),
+    ("linux", "aarch64"): ("linux-aarch64", "aarch64-unknown-linux-musl"),
+    ("win32", "x86_64"): ("windows", "x86_64-pc-windows-msvc"),
+    ("darwin", "aarch64"): ("macos", "aarch64-apple-darwin"),
 }
 
 
 def host():
-    if sys.platform not in HOSTS:
-        raise SystemExit(f"Unsupported host: {sys.platform}")
-    info = HOSTS[sys.platform]
     machine = platform.machine().lower()
-    if {"amd64": "x86_64", "arm64": "aarch64"}.get(machine, machine) != info[1]:
-        raise SystemExit(f"Unsupported host CPU for {info[0]}: {machine}")
-    return info
+    arch = {"amd64": "x86_64", "arm64": "aarch64"}.get(machine, machine)
+    try:
+        label, target = HOSTS[sys.platform, arch]
+    except KeyError:
+        raise SystemExit(f"Unsupported host: {sys.platform} {machine}") from None
+    return label, arch, target
 
 
 def release_dir():
@@ -54,8 +55,8 @@ def sign_macos(path):
 def require_static_linux(path):
     """Reject GNU/dynamic host artifacts before they can be tested or shipped."""
     binary = Path(path).read_bytes()
-    if len(binary) < 64 or binary[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", binary, 18)[0] != 62:
-        raise SystemExit(f"Expected a Linux x86_64 ELF: {path}")
+    arch = host()[1]
+    require_elf_arch(binary, arch, path)
     offset = struct.unpack_from("<Q", binary, 32)[0]
     entry_size, count = struct.unpack_from("<HH", binary, 54)
     if entry_size < 56 or offset + entry_size * count > len(binary):
@@ -76,6 +77,12 @@ def require_static_linux(path):
                     break
                 if tag == 1:
                     raise SystemExit(f"Shared-library dependency in {path}; expected static musl")
+
+
+def require_elf_arch(binary, arch, path):
+    machine = {"x86_64": 62, "aarch64": 183}[arch]
+    if len(binary) < 64 or binary[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", binary, 18)[0] != machine:
+        raise SystemExit(f"Expected a Linux {arch} ELF: {path}")
 
 
 def require_windows_standalone(path):

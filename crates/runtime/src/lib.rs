@@ -477,6 +477,9 @@ fn offer(self_test_result: serde_json::Value) -> anyhow::Result<serde_json::Valu
     let (vendor, brand, model, capabilities) =
         ("Apple", "Apple Silicon", "ARM64", Vec::<String>::new());
 
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    let (vendor, brand, model, capabilities) = ("ARM", "AArch64", "ARM64", Vec::<String>::new());
+
     let mut runtime_capabilities = vec!["inet", "vpn", "manifest-support", "start-entrypoint"];
 
     let mut offer_template = serde_json::json!({

@@ -39,8 +39,8 @@ run = ["cargo fmt --all -- --check", "rustfmt --edition 2024 --check crates/runt
 description = "Check all Rust targets with Clippy"
 depends = ["openvmm-prepare"]
 run = [
-    "cargo clippy --locked --workspace --exclude ya-vm-guest-agent --all-targets --all-features --target x86_64-unknown-linux-musl -- -D warnings",
-    "cargo clippy --locked -p ya-vm-guest-agent --lib --tests --target x86_64-unknown-linux-musl -- -D warnings",
+    "cargo clippy --locked --workspace --exclude ya-vm-guest-agent --all-targets --all-features --target $(uname -m)-unknown-linux-musl -- -D warnings",
+    "cargo clippy --locked -p ya-vm-guest-agent --lib --tests --target $(uname -m)-unknown-linux-musl -- -D warnings",
 ]
 
 run_windows = [
@@ -51,7 +51,7 @@ run_windows = [
 [tasks.test]
 description = "Run workspace tests"
 depends = ["openvmm-prepare", "test-build-tools"]
-run = "cargo test --locked --workspace --target x86_64-unknown-linux-musl"
+run = "cargo test --locked --workspace --target $(uname -m)-unknown-linux-musl"
 run_windows = "cargo test --locked --workspace --target x86_64-pc-windows-msvc"
 
 [tasks.audit]
@@ -62,13 +62,13 @@ run = "cargo audit"
 [tasks.build]
 description = "Build native runtime"
 depends = ["openvmm-prepare"]
-run = "cargo build --locked -p ya-runtime-vm --target x86_64-unknown-linux-musl"
+run = "cargo build --locked -p ya-runtime-vm --target $(uname -m)-unknown-linux-musl"
 run_windows = "cargo build --locked -p ya-runtime-vm --target x86_64-pc-windows-msvc"
 
 [tasks.build-release]
 description = "Build native release runtime"
 depends = ["openvmm-prepare"]
-run = "cargo build --locked --release -p ya-runtime-vm --target x86_64-unknown-linux-musl"
+run = "cargo build --locked --release -p ya-runtime-vm --target $(uname -m)-unknown-linux-musl"
 run_windows = "cargo build --locked --release -p ya-runtime-vm --target x86_64-pc-windows-msvc"
 
 [tasks.guest-build]
@@ -111,7 +111,7 @@ run = "python scripts/package-runtime.py"
 description = "Package the already-built Linux runtime as a Debian package"
 depends = ["openvmm-prepare"]
 tools = { "cargo:cargo-deb" = { version = "2.5.1", default-features = false } }
-run = "cargo deb --manifest-path crates/runtime/Cargo.toml --target x86_64-unknown-linux-musl --no-build"
+run = "cargo deb --manifest-path crates/runtime/Cargo.toml --target $(uname -m)-unknown-linux-musl --no-build"
 
 [tasks.sync-version]
 run = "python scripts/sync-runtime-version.py"

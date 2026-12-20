@@ -14,93 +14,104 @@ pub(crate) fn stderr_file() -> io::Result<File> {
     }
 }
 
-// Native x86-64 numbers only. Hosts with the x32 ABI enabled are not
-// supported: x32 calls use other numbers, which this list does not match.
+// Use the kernel syscall table for the native ABI. AArch64 has no legacy
+// fork, link, chmod or mknod calls. Linux x32 remains unsupported.
 #[cfg(target_os = "linux")]
-const BLOCKED_SYSCALLS_X86_64: &[i64] = &[
+use linux_raw_sys::general as nr;
+
+#[cfg(target_os = "linux")]
+const BLOCKED_SYSCALLS: &[u32] = &[
     // Socket creation, binding, listening, and outbound connections
     // Only the isolated filesystem worker installs this filter. Its IPC socket
     // is inherited; the VM/SDK process remains unrestricted.
-    41, // socket
-    42, // connect
-    49, // bind
-    50, // listen
-    53, // socketpair
+    nr::__NR_socket,
+    nr::__NR_connect,
+    nr::__NR_bind,
+    nr::__NR_listen,
+    nr::__NR_socketpair,
     // The filesystem worker is single-threaded and never creates children.
-    56,  // clone
-    435, // clone3
+    nr::__NR_clone,
+    nr::__NR_clone3,
     // Process execution / fork
-    57,  // fork
-    58,  // vfork
-    59,  // execve
-    322, // execveat
+    #[cfg(target_arch = "x86_64")]
+    nr::__NR_fork,
+    #[cfg(target_arch = "x86_64")]
+    nr::__NR_vfork,
+    nr::__NR_execve,
+    nr::__NR_execveat,
     // Filesystem links, special nodes, permissions, and ownership
     // (defense-in-depth beneath shared_dir / virtiofs)
-    86,  // link
-    88,  // symlink
-    90,  // chmod
-    91,  // fchmod
-    92,  // chown
-    93,  // fchown
-    94,  // lchown
-    133, // mknod
-    259, // mknodat
-    260, // fchownat
-    265, // linkat
-    266, // symlinkat
-    268, // fchmodat
-    452, // fchmodat2
+    #[cfg(target_arch = "x86_64")]
+    nr::__NR_link,
+    #[cfg(target_arch = "x86_64")]
+    nr::__NR_symlink,
+    #[cfg(target_arch = "x86_64")]
+    nr::__NR_chmod,
+    nr::__NR_fchmod,
+    #[cfg(target_arch = "x86_64")]
+    nr::__NR_chown,
+    nr::__NR_fchown,
+    #[cfg(target_arch = "x86_64")]
+    nr::__NR_lchown,
+    #[cfg(target_arch = "x86_64")]
+    nr::__NR_mknod,
+    nr::__NR_mknodat,
+    nr::__NR_fchownat,
+    nr::__NR_linkat,
+    nr::__NR_symlinkat,
+    nr::__NR_fchmodat,
+    nr::__NR_fchmodat2,
     // Mounts, root changes, and file-handle escapes (shingled with cap-std)
-    155, // pivot_root
-    161, // chroot
-    165, // mount
-    166, // umount2
-    304, // open_by_handle_at
-    428, // open_tree
-    429, // move_mount
-    430, // fsopen
-    431, // fsconfig
-    432, // fsmount
-    433, // fspick
-    442, // mount_setattr
+    nr::__NR_pivot_root,
+    nr::__NR_chroot,
+    nr::__NR_mount,
+    nr::__NR_umount2,
+    nr::__NR_open_by_handle_at,
+    nr::__NR_open_tree,
+    nr::__NR_move_mount,
+    nr::__NR_fsopen,
+    nr::__NR_fsconfig,
+    nr::__NR_fsmount,
+    nr::__NR_fspick,
+    nr::__NR_mount_setattr,
     // The synchronous filesystem worker never needs io_uring. Deny its
     // alternate socket/open/connect paths as well as direct syscalls.
-    425, // io_uring_setup
-    426, // io_uring_enter
-    427, // io_uring_register
+    nr::__NR_io_uring_setup,
+    nr::__NR_io_uring_enter,
+    nr::__NR_io_uring_register,
     // Prevent a compromised worker from signaling its parent or other processes.
-    62,  // kill
-    129, // rt_sigqueueinfo
-    200, // tkill
-    234, // tgkill
-    297, // rt_tgsigqueueinfo
-    424, // pidfd_send_signal
-    434, // pidfd_open
-    438, // pidfd_getfd
+    nr::__NR_kill,
+    nr::__NR_rt_sigqueueinfo,
+    nr::__NR_tkill,
+    nr::__NR_tgkill,
+    nr::__NR_rt_tgsigqueueinfo,
+    nr::__NR_pidfd_send_signal,
+    nr::__NR_pidfd_open,
+    nr::__NR_pidfd_getfd,
     // Kernel / cross-process attack surface
-    101, // ptrace
-    163, // acct
-    167, // swapon
-    168, // swapoff
-    169, // reboot
-    175, // init_module
-    176, // delete_module
-    179, // quotactl
-    246, // kexec_load
-    248, // add_key
-    249, // request_key
-    250, // keyctl
-    272, // unshare
-    298, // perf_event_open
-    308, // setns
-    310, // process_vm_readv
-    311, // process_vm_writev
-    312, // kcmp
-    313, // finit_module
-    320, // kexec_file_load
-    321, // bpf
-    323, // userfaultfd
-    443, // quotactl_fd
+    nr::__NR_ptrace,
+    nr::__NR_acct,
+    nr::__NR_swapon,
+    nr::__NR_swapoff,
+    nr::__NR_reboot,
+    nr::__NR_init_module,
+    nr::__NR_delete_module,
+    nr::__NR_quotactl,
+    nr::__NR_kexec_load,
+    nr::__NR_add_key,
+    nr::__NR_request_key,
+    nr::__NR_keyctl,
+    nr::__NR_unshare,
+    nr::__NR_perf_event_open,
+    nr::__NR_setns,
+    nr::__NR_process_vm_readv,
+    nr::__NR_process_vm_writev,
+    nr::__NR_kcmp,
+    nr::__NR_finit_module,
+    nr::__NR_kexec_file_load,
+    nr::__NR_bpf,
+    nr::__NR_userfaultfd,
+    nr::__NR_quotactl_fd,
 ];
 
 #[cfg(target_os = "linux")]
@@ -108,16 +119,16 @@ fn build_seccomp_filter() -> io::Result<seccompiler::BpfProgram> {
     use seccompiler::{BpfProgram, SeccompAction, SeccompFilter, SeccompRule, TargetArch};
     use std::collections::BTreeMap;
 
-    let rules: BTreeMap<i64, Vec<SeccompRule>> = BLOCKED_SYSCALLS_X86_64
+    let rules: BTreeMap<i64, Vec<SeccompRule>> = BLOCKED_SYSCALLS
         .iter()
         .copied()
-        .map(|syscall_nr| (syscall_nr, Vec::new()))
+        .map(|syscall_nr| (i64::from(syscall_nr), Vec::new()))
         .collect();
     let filter = SeccompFilter::new(
         rules,
         SeccompAction::Allow,
         SeccompAction::Errno(rustix::io::Errno::PERM.raw_os_error() as u32),
-        TargetArch::x86_64,
+        TargetArch::try_from(std::env::consts::ARCH).map_err(io::Error::other)?,
     )
     .map_err(io::Error::other)?;
     BpfProgram::try_from(filter).map_err(io::Error::other)
@@ -180,12 +191,24 @@ mod tests {
             }
             // SAFETY: clone3 with a null argument must fail; the filter rejects
             // it before argument validation. clone without CLONE_VM is fork-like.
-            assert_eq!(unsafe { syscall(435, std::ptr::null::<u8>(), 0usize) }, -1);
+            assert_eq!(
+                unsafe { syscall(nr::__NR_clone3.into(), std::ptr::null::<u8>(), 0usize) },
+                -1
+            );
             assert_eq!(
                 io::Error::last_os_error().kind(),
                 io::ErrorKind::PermissionDenied
             );
-            let cloned = unsafe { syscall(56, 17usize, 0usize, 0usize, 0usize, 0usize) };
+            let cloned = unsafe {
+                syscall(
+                    nr::__NR_clone.into(),
+                    17usize,
+                    0usize,
+                    0usize,
+                    0usize,
+                    0usize,
+                )
+            };
             if cloned == 0 {
                 std::process::exit(99);
             }
@@ -197,12 +220,18 @@ mod tests {
 
             // SAFETY: signal zero only checks permission; io_uring's null
             // parameters cannot create a usable ring even without the filter.
-            assert_eq!(unsafe { syscall(62, std::process::id(), 0u32) }, -1);
+            assert_eq!(
+                unsafe { syscall(nr::__NR_kill.into(), std::process::id(), 0u32) },
+                -1
+            );
             assert_eq!(
                 io::Error::last_os_error().kind(),
                 io::ErrorKind::PermissionDenied
             );
-            assert_eq!(unsafe { syscall(425, 1u32, std::ptr::null::<u8>()) }, -1);
+            assert_eq!(
+                unsafe { syscall(nr::__NR_io_uring_setup.into(), 1u32, std::ptr::null::<u8>()) },
+                -1
+            );
             assert_eq!(
                 io::Error::last_os_error().kind(),
                 io::ErrorKind::PermissionDenied

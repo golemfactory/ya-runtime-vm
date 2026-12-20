@@ -58,7 +58,8 @@ def main():
         if not (ROOT / "build/guest" / name).is_file():
             raise SystemExit(f"Missing build/guest/{name}; run mise run guest-image, fetch-self-test and vm-probe-build on Linux")
     pv_module = ROOT / "build/guest/test-msr.ko"
-    if sys.platform == "linux" and not pv_module.is_file():
+    test_x86_pv = sys.platform == "linux" and host()[1] == "x86_64"
+    if test_x86_pv and not pv_module.is_file():
         raise SystemExit("Missing build/guest/test-msr.ko; run mise run guest-image")
     command = ["cargo", "build", "--locked", "--release", "-p", "ya-runtime-vm", "--example", "vm_smoke", "--bin", "ya-runtime-vm"]
     command += ["--target", host()[2]]
@@ -80,7 +81,7 @@ def main():
             sign_macos(bundle / name)
     run_check([str(bundle / ("ya-runtime-vm" + suffix)), "test"], "self-test", 40, bundle)
     run_check([str(bundle / ("vm_smoke" + suffix)), str(PROBE), str(runtime / "self-test.gvmi")], "integration", 90, bundle)
-    if sys.platform == "linux":
+    if test_x86_pv:
         # Two separate processes/VMs, each exercising all four guest vCPUs.
         # Follow the hostile MSR probes with the normal I/O/network/exit checks.
         command = [str(bundle / "vm_smoke"), str(PROBE),

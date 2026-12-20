@@ -50,5 +50,5 @@ for descriptor in descriptors:
             descriptor["supervisor-path"] = "exe-unit.exe"
 (dest / "ya-runtime-vm.json").write_text(json.dumps(descriptors, indent=2) + "\n")
 archive = Path(shutil.make_archive(str(dest), "zip" if windows else "gztar", dest.parent, dest.name))
-archive.with_name(archive.name + ".sha256").write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
+archive.with_name(archive.name + ".sha256").write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n", newline="\n")
 print(archive)

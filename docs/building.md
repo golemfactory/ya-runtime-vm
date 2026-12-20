@@ -7,6 +7,7 @@ Install [mise](https://mise.jdx.dev/) to use the commands below.
 | Host | Native build requirements | VM execution requirements |
 | --- | --- | --- |
 | Linux x86_64 | C/C++ compiler, Make, Perl and a musl C toolchain | Hardware virtualization, read/write access to `/dev/kvm`, and Landlock ABI 3 for shared directories |
+| Linux ARM64 | Same tools as Linux x86_64, plus `squashfs-tools` for the self-test | ARM64 KVM with a virtual GIC, read/write access to `/dev/kvm` and Landlock ABI 3 for shared directories |
 | Windows x86_64 | MSVC developer environment and Perl | Windows Hypervisor Platform enabled |
 | macOS 13+ ARM64 | Xcode command line tools | Apple Silicon with Hypervisor.framework |
 
@@ -30,7 +31,7 @@ running its tests. The existing FUSE and virtio-net overrides remain local crate
 On Ubuntu, install the native build tools:
 
 ```sh
-sudo apt install build-essential perl musl-tools
+sudo apt install build-essential perl musl-tools squashfs-tools
 ```
 
 From the repository root, install the pinned tools and build a complete package:
@@ -54,15 +55,15 @@ The generated files are:
 
 | Path | Contents |
 | --- | --- |
-| `target/x86_64-unknown-linux-musl/release/ya-runtime-vm` | Static Linux host executable |
+| `target/<arch>-unknown-linux-musl/release/ya-runtime-vm` | Static Linux host executable for `x86_64` or `aarch64` |
 | `build/guest/vmlinuz-virt` | Linux guest kernel |
 | `build/guest/initramfs.cpio.gz` | Rust `/init`, kernel modules and `mkfs.ext2` |
-| `build/guest/self-test.gvmi` | Pinned task image for the runtime self-test |
+| `build/guest/self-test.gvmi` | Pinned x86_64 task image or locally built ARM64 test image |
 | `build/guest/THIRD-PARTY-NOTICES.txt` | Third-party licenses and source links, shipped in every package |
 | `releases/` | Linux `.tar.gz` archive and `.sha256` checksum |
 
-Linux release builds explicitly target `x86_64-unknown-linux-musl`; packaging and
-VM tests reject host executables with an ELF interpreter or shared-library dependencies.
+Linux builds select the musl target for the native CPU. Packaging and VM tests
+reject executables with a different CPU, an ELF interpreter or shared-library dependencies.
 Cargo output respects `CARGO_TARGET_DIR`. Shared guest assets always go to
 `build/guest/`. The packaging task consumes existing build outputs; rerun the
 build tasks after changing the runtime or guest agent.
@@ -75,7 +76,7 @@ mise run package-deb
 ```
 
 The `.deb` is written under the Cargo target directory's
-`x86_64-unknown-linux-musl/debian/` directory and
+`<arch>-unknown-linux-musl/debian/` directory and
 installs the runtime and plugin descriptor under `/usr/lib/yagna/plugins/`.
 Mise installs `cargo-deb` with its default features disabled, so the packaging
 tool uses Rust gzip compression without the optional system LZMA dependency.
@@ -106,7 +107,7 @@ mise run package
 ```
 
 The Windows package is a `.zip` archive with a `.sha256` checksum in `releases/`.
-Linux and Windows share the x86_64 guest. PCI device assignment is Linux only.
+Linux x86_64 and Windows share the x86_64 guest. PCI device assignment requires Linux x86_64.
 
 ## macOS on Apple Silicon
 
@@ -134,10 +135,11 @@ to check the packaged VM. Use a matching Linux ARM64 GVMI for tasks.
 ## Packslip
 
 The release workflow verifies the version, checksums, descriptor and required
-files in all three archives. It signs `packslip.sigstore.json` with the GitHub
+files in all four archives. It signs `packslip.sigstore.json` with the GitHub
 Actions identity and uploads it with the archives before publishing the draft.
 Use a `v<semver>` tag for discovery. The Linux and Windows archive names remain
-compatible with existing download URLs. The Linux executable is static.
+compatible with existing download URLs. Linux ARM64 uses
+`ya-runtime-vm-linux-aarch64-v<version>.tar.gz`. Both Linux executables are static.
 
 Each Packslip entry points to the executable inside the complete archive.
 Preserve the adjacent `runtime/` assets. The Debian package remains a separate

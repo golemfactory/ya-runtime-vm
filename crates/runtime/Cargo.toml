@@ -19,7 +19,7 @@ assets = [
         "usr/lib/yagna/plugins/",
         "644",
     ],
-    # self-test.gvmi is downloaded by .github/workflows/release.yml from https://github.com/golemfactory/ya-self-test-img/releases
+    # Package the self-test image for the selected guest CPU.
     [
         "../../build/guest/self-test.gvmi",
         "usr/lib/yagna/plugins/ya-runtime-vm/runtime/",
@@ -126,7 +126,10 @@ openvmm_resources = { git = "https://github.com/microsoft/openvmm.git", rev = "8
 openvmm_crypto = { package = "crypto", git = "https://github.com/microsoft/openvmm.git", rev = "8a150698f4b8e39344f4c7099b53e20b5d54f72e", features = ["openssl", "vendored"] }
 openvmm_resources = { git = "https://github.com/microsoft/openvmm.git", rev = "8a150698f4b8e39344f4c7099b53e20b5d54f72e", features = ["virt_kvm"] }
 landlock = "0.4.7"
+linux-raw-sys = { version = "0.12", default-features = false, features = ["general", "no_std"] }
 seccompiler = { version = "0.5.0", default-features = false }
+
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
 vfio_assigned_device_resources = { git = "https://github.com/microsoft/openvmm.git", rev = "8a150698f4b8e39344f4c7099b53e20b5d54f72e" }
 
 [target.'cfg(windows)'.dependencies]

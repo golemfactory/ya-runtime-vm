@@ -11,7 +11,7 @@ use openvmm_defs::config::{
     NumaNode, NumaTopology, PcieDeviceConfig, PcieRootComplexConfig, ProcessorTopologyConfig,
     VpAssignment,
 };
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use openvmm_defs::config::{PcieMmioRangeConfig, PciePortConfig};
 use virtio::resolve::{ResolvedVirtioDevice, VirtioResolveInput};
 use vm_manifest_builder::{BaseChipsetType, MachineArch, VmManifestBuilder};
@@ -249,7 +249,7 @@ pub(crate) fn build_config(
     Ok((config, vpn_endpoint, inet_endpoint, socket_registrations))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn vfio_config(
     pci_device_ids: &[String],
 ) -> anyhow::Result<(Vec<PcieRootComplexConfig>, Vec<PcieDeviceConfig>)> {
@@ -315,13 +315,13 @@ fn vfio_config(
     ))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 fn vfio_config(
     pci_device_ids: &[String],
 ) -> anyhow::Result<(Vec<PcieRootComplexConfig>, Vec<PcieDeviceConfig>)> {
     anyhow::ensure!(
         pci_device_ids.is_empty(),
-        "GPU/PCI passthrough is only supported on Linux"
+        "GPU/PCI passthrough is only supported on Linux x86_64"
     );
     Ok((Vec::new(), Vec::new()))
 }

@@ -9,7 +9,7 @@ providers run Linux task images in isolated VMs.
 
 - **One self-contained executable:** [OpenVMM](https://github.com/microsoft/openvmm)
   is embedded, so no QEMU, firmware or separate VMM is installed.
-- **Native Linux guests:** x86_64 on Linux and Windows, ARM64 on Apple Silicon.
+- **Native Linux guests:** x86_64 on Linux and Windows, ARM64 on Linux and Apple Silicon.
 - **Golem tasks:** GVMI images, stdout/stderr streaming, host directory shares,
   storage and RAM volumes, Yagna VPN and INET networking.
 
@@ -18,6 +18,7 @@ providers run Linux task images in isolated VMs.
 | Host | Hypervisor | VM tests in CI | PCI passthrough |
 | --- | --- | --- | --- |
 | Linux x86_64 | KVM | Yes | Yes (VFIO) |
+| Linux ARM64 | KVM | When available on runner | No |
 | Windows x86_64 | WHP | Manual ([procedure](docs/windows-whp-test.md)) | No |
 | macOS 13+ on Apple Silicon | Hypervisor.framework | When available on runner | No |
 
@@ -41,7 +42,7 @@ On Debian or Ubuntu, install the `.deb`; it places the runtime under
 `/usr/lib/yagna/plugins/`:
 
 ```sh
-sudo apt install ./ya-runtime-vm_*_amd64.deb
+sudo apt install ./ya-runtime-vm_*_"$(dpkg --print-architecture)".deb
 ```
 
 Otherwise, extract the Linux or macOS `.tar.gz` or Windows `.zip` and copy
@@ -53,9 +54,10 @@ and its `runtime/` directory together.
 
 The host needs hardware virtualization:
 
-- **Linux:** read/write access to `/dev/kvm`, usually through the `kvm` group,
-  and KVM support for `KVM_CAP_ENFORCE_PV_FEATURE_CPUID`. Startup fails if this
-  capability is unavailable; see the [enforced PV policy](patches/openvmm/README.md#enforced-pv-policy).
+- **Linux:** read/write access to `/dev/kvm`, usually through the `kvm` group.
+  On x86_64, KVM must support `KVM_CAP_ENFORCE_PV_FEATURE_CPUID` for the
+  [enforced PV policy](patches/openvmm/README.md#enforced-pv-policy).
+  On ARM64, use a 64-bit OS and the [ARM64 package](docs/testing.md#linux-arm64).
   Shared directories and the self-test also require Landlock ABI 3 or later
   on the host (Linux 6.2 or a backport with Landlock enabled).
   See [Running in a container](docs/testing.md#running-in-a-container) for Docker and Podman.

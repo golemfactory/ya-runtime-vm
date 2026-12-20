@@ -8,7 +8,7 @@ import tarfile
 import tomllib
 import zipfile
 
-from runtime_artifacts import HOSTS
+from runtime_artifacts import HOSTS, require_elf_arch
 
 
 def describe(directory, version, tag, repository):
@@ -16,7 +16,7 @@ def describe(directory, version, tag, repository):
     lines = [f'project = "github.com/{repository}"', f'version = "{version}"',
              f'url_base = "{base}"', "", "[source]", f'repo = "https://github.com/{repository}"',
              f'tag = "{tag}"']
-    for system, (label, arch, _) in HOSTS.items():
+    for (system, arch), (label, _) in HOSTS.items():
         windows = system == "win32"
         stem = f"ya-runtime-vm-{label}-v{version}"
         archive = directory / (stem + (".zip" if windows else ".tar.gz"))
@@ -36,6 +36,8 @@ def describe(directory, version, tag, repository):
                 files = {f.name for f in package if f.isfile() and f.size}
                 if not package.getmember(binary).mode & 0o111:
                     raise ValueError(f"{binary} is not executable")
+                if system == "linux":
+                    require_elf_arch(package.extractfile(binary).read(64), arch, binary)
                 config = package.extractfile(descriptor).read()
         if required - files:
             raise ValueError(f"Missing files in {archive}: {sorted(required - files)}")

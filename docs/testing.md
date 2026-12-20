@@ -84,15 +84,37 @@ On Windows and macOS, copy the matching Linux-generated `build/guest/` files, in
 on Linux with `mise run vm-probe-build`. It is a test fixture, separate from the
 freestanding PID 1 agent, and is not included in release packages.
 
-The Linux native CI job grants its runner account access to `/dev/kvm` and runs
-`vm-test` as a required step. The Windows job builds and tests native code;
+Linux x86_64 CI requires `/dev/kvm` and runs `vm-test` and the Docker tests.
+Linux ARM64 CI runs both boot tests when the runner exposes `/dev/kvm`.
+Only x86_64 runs the MSR probes. The Windows job builds and tests native code;
 executing the VM test there requires a WHP-capable host.
 The macOS job runs `vm-test` only if the runner exposes HVF. Check its log
 for a skipped boot before treating a green build as a successful VM run.
 
+## Linux ARM64
+
+On a 64-bit Raspberry Pi or another ARM64 host, extract the
+`ya-runtime-vm-linux-aarch64-v<version>.tar.gz` archive. From the extracted
+directory, run these checks as the provider user.
+
+```sh
+uname -m
+getconf PAGESIZE
+ls -l /dev/kvm
+test -r /dev/kvm && test -w /dev/kvm
+./ya-runtime-vm/ya-runtime-vm test
+./ya-runtime-vm/ya-runtime-vm offer-template
+```
+
+Check for `aarch64` in the kernel architecture and in
+`golem.inf.cpu.architecture`. The self-test must boot the ARM64 guest and
+return JSON. Use a matching ARM64 GVMI. A 32-bit OS or an x86_64 task image
+cannot run this workload. Record the board model, kernel and page size with
+the test results. A successful CI build alone does not verify a specific board.
+
 ## Running in a container
 
-On an x86-64 Linux host, pass `--device /dev/kvm` to Docker. For a non-root
+On an x86_64 or ARM64 Linux host, pass `--device /dev/kvm` to Docker. For a non-root
 process, add the numeric group that owns the device. Run this from the unpacked
 Linux release directory with `ya-runtime-vm.json` and `ya-runtime-vm/` in it.
 
