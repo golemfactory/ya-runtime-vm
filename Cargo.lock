@@ -8061,7 +8061,7 @@ dependencies = [
 
 [[package]]
 name = "ya-runtime-vm"
-version = "0.6.1-rc1"
+version = "0.6.1-rc2"
 dependencies = [
  "anyhow",
  "async-trait",
