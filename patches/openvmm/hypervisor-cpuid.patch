@@ -1408,3 +1408,88 @@ diff --git a/openvmm/openvmm_resources/src/lib.rs b/openvmm/openvmm_resources/sr
      disklayer_vhdx::resolver::VhdxDiskLayerResolver,
  
      // PCI devices
+diff --git a/openvmm/openvmm_core/src/worker/dispatch.rs b/openvmm/openvmm_core/src/worker/dispatch.rs
+--- a/openvmm/openvmm_core/src/worker/dispatch.rs
++++ b/openvmm/openvmm_core/src/worker/dispatch.rs
+@@ -918,9 +918,7 @@
+     chipset_cfg: BaseChipsetManifest,
+     chipset_capabilities: VmChipsetCapabilities,
+     dt_uarts: Vec<UartId>,
+-    #[cfg_attr(not(guest_arch = "x86_64"), expect(dead_code))]
+     virtio_mmio_region: MemoryRange,
+-    #[cfg_attr(not(guest_arch = "x86_64"), expect(dead_code))]
+     virtio_mmio_irq: u32,
+     /// Resolved chipset MMIO ranges.
+     chipset_mmio: ChipsetMmioRanges,
+@@ -3470,6 +3468,13 @@
+                 let build_acpi = if boot_mode == LinuxDirectBootMode::Acpi {
+                     Some(|rsdp_gpa: u64| {
+                         acpi_builder.build_acpi_tables(rsdp_gpa, |dsdt| {
++                            // The GIC target translates SPI lines to INTIDs.
++                            // ACPI describes the resulting GSIV, not the line index.
++                            add_virtio_mmio_to_dsdt(
++                                dsdt,
++                                self.virtio_mmio_region,
++                                32 + self.virtio_mmio_irq,
++                            );
+                             add_devices_to_dsdt_arm64(
+                                 dsdt,
+                                 enable_serial,
+@@ -4436,21 +4441,7 @@
+         }
+     }
+ 
+-    // Virtio-mmio devices are allocated as a contiguous region by the memory
+-    // layout resolver. Each 4 KiB slot is a separate device.
+-    for i in 0..virtio_mmio_region.page_count_4k() {
+-        let slot_base = virtio_mmio_region.start() + i * HV_PAGE_SIZE;
+-        let mut device = dsdt::Device::new(format!("\\_SB.VI{i:02}").as_bytes());
+-        device.add_object(&dsdt::NamedString::new(b"_HID", b"LNRO0005"));
+-        device.add_object(&dsdt::NamedInteger::new(b"_UID", i));
+-        let mut crs = dsdt::CurrentResourceSettings::new();
+-        crs.add_resource(&dsdt::QwordMemory::new(slot_base, HV_PAGE_SIZE));
+-        let mut intr = dsdt::Interrupt::new(virtio_mmio_irq);
+-        intr.is_edge_triggered = false;
+-        crs.add_resource(&intr);
+-        device.add_object(&crs);
+-        dsdt.add_object(&device);
+-    }
++    add_virtio_mmio_to_dsdt(dsdt, virtio_mmio_region, virtio_mmio_irq);
+ 
+     // The chipset MMIO module or PCI bus describes the chipset low/high
+     // MMIO regions to the guest. Either range may be empty (e.g. when
+@@ -4469,6 +4460,34 @@
+         );
+     }
+     dsdt.add_rtc();
++}
++
++fn add_virtio_mmio_to_dsdt(
++    dsdt: &mut dsdt::Dsdt,
++    virtio_mmio_region: MemoryRange,
++    virtio_mmio_irq: u32,
++) {
++    // Virtio-mmio devices are allocated as a contiguous region by the memory
++    // layout resolver. Each 4 KiB slot is a separate device.
++    for i in 0..virtio_mmio_region.page_count_4k() {
++        let slot_base = virtio_mmio_region.start() + i * HV_PAGE_SIZE;
++        let mut device = dsdt::Device::new(format!("\\_SB.VI{i:02}").as_bytes());
++        device.add_object(&dsdt::NamedString::new(b"_HID", b"LNRO0005"));
++        device.add_object(&dsdt::NamedInteger::new(b"_UID", i));
++        // The emulated devices access coherent guest memory. ARM64 Linux
++        // requires _CCA for every DMA-capable ACPI device.
++        if cfg!(guest_arch = "aarch64") {
++            device.add_object(&dsdt::NamedInteger::new(b"_CCA", 1));
++        }
++        let mut crs = dsdt::CurrentResourceSettings::new();
++        crs.add_resource(&dsdt::QwordMemory::new(slot_base, HV_PAGE_SIZE));
++        let mut intr = dsdt::Interrupt::new(virtio_mmio_irq);
++        intr.is_edge_triggered = false;
++        intr.is_shared = cfg!(guest_arch = "aarch64");
++        crs.add_resource(&intr);
++        device.add_object(&crs);
++        dsdt.add_object(&device);
++    }
+ }
+ 
+ #[cfg(guest_arch = "aarch64")]

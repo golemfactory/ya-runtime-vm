@@ -3,9 +3,22 @@
 The runtime uses OpenVMM **0.4.0**, pinned to commit
 `8a150698f4b8e39344f4c7099b53e20b5d54f72e`. The `virt_kvm` backend, its `kvm`
 ioctl wrapper, and the virtio device crates (`virtio`, `virtio_blk`,
-`virtio_vsock`, and `virtiofs`) and `openvmm_resources` are overridden from a generated checkout; their
-Rust sources are not copied into this repository.
+`virtio_vsock`, and `virtiofs`), `openvmm_core` and `openvmm_resources` use a generated
+checkout. Their Rust sources remain upstream.
 The existing FUSE and virtio-net overrides remain under `third_party/`.
+
+## Apple Silicon
+
+The ARM64 ACPI boot path advertises the same 4 KiB virtio-mmio slots that the
+VMM allocates. The ARM interrupt controller maps each shared SPI line to its
+interrupt ID by adding 32. The ACPI entries use that ID and declare coherent
+DMA with `_CCA = 1`. Without these entries Linux cannot discover the devices
+or can run out of DMA bounce buffers under concurrent network and file I/O.
+
+The macOS build uses the portable virtio-fs transport with the runtime's own
+directory service. The upstream lxutil filesystem stays on Linux and Windows.
+Run `mise run vm-test` on an HVF-capable Mac with the matching ARM64 guest
+assets to verify the vsock, disk, network and shared-directory paths together.
 
 ## Preparation
 

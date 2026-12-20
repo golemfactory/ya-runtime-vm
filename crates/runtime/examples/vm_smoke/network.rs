@@ -46,6 +46,11 @@ impl Peer {
         let (endpoint, task) = match transport {
             Transport::Udp => {
                 let socket = UdpSocket::bind("127.0.0.1:0").await?;
+                // Match exe-unit. Darwin's default UDP send buffer is too
+                // small to return a full-size INET frame to the guest.
+                let buffers = socket2::SockRef::from(&socket);
+                buffers.set_recv_buffer_size(2 * 1024 * 1024)?;
+                buffers.set_send_buffer_size(2 * 1024 * 1024)?;
                 let endpoint = ContainerEndpoint::UdpDatagram(socket.local_addr()?);
                 let observed = packets.clone();
                 let task = spawn(async move {

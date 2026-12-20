@@ -8,10 +8,11 @@ Install [mise](https://mise.jdx.dev/) to use the commands below.
 | --- | --- | --- |
 | Linux x86_64 | C/C++ compiler, Make, Perl and a musl C toolchain | Hardware virtualization, read/write access to `/dev/kvm`, and Landlock ABI 3 for shared directories |
 | Windows x86_64 | MSVC developer environment and Perl | Windows Hypervisor Platform enabled |
+| macOS 13+ ARM64 | Xcode command line tools | Apple Silicon with Hypervisor.framework |
 
 Building the Linux guest image requires a Linux host and Docker, unless you
 supply an existing static Linux `mkfs.ext2` binary through `YA_VM_MKFS`. The image
-builder executes the x86_64 guest agent's startup self-check on the build host.
+builder runs the guest agent's startup self-check on a Linux host of the same architecture.
 Kernel and self-test image downloads require network access.
 
 ## OpenVMM source preparation

@@ -50,19 +50,17 @@ pub(crate) fn build_config(
     )
     .into_resource();
     #[cfg(target_arch = "x86_64")]
-    let (machine, topology, cmdline, boot_mode, rng_bus) = (
+    let (machine, topology, cmdline, rng_bus) = (
         MachineArch::X86_64,
         ArchTopologyConfig::X86(Default::default()),
         "console=ttyS0 panic=1",
-        LinuxDirectBootMode::Acpi,
         openvmm_defs::config::VirtioBus::Pci,
     );
     #[cfg(target_arch = "aarch64")]
-    let (machine, topology, cmdline, boot_mode, rng_bus) = (
+    let (machine, topology, cmdline, rng_bus) = (
         MachineArch::Aarch64,
         ArchTopologyConfig::Aarch64(Default::default()),
         "console=ttyAMA0 panic=1",
-        LinuxDirectBootMode::DeviceTree,
         openvmm_defs::config::VirtioBus::Mmio,
     );
     let chipset_builder =
@@ -192,7 +190,7 @@ pub(crate) fn build_config(
             cmdline: cmdline.into(),
             enable_serial: true,
             isolation: LinuxIsolationConfig::None,
-            boot_mode,
+            boot_mode: LinuxDirectBootMode::Acpi,
             smbios: Box::default(),
         },
         floppy_disks: Vec::new(),

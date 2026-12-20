@@ -289,7 +289,17 @@ async fn run_self_test_command(
         bail!("Code: {}, msg: {}", err.code, err.message);
     };
 
-    if let Err(err) = tokio::time::timeout(timeout, output_notification.notified()).await {
+    // macOS may coalesce FSEvents or report /private/var for a path under
+    // /var. The file is the source of truth even if no matching event arrives.
+    let completed = async {
+        while read_json(output_file).is_err() {
+            tokio::select! {
+                _ = output_notification.notified() => {}
+                _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+            }
+        }
+    };
+    if let Err(err) = tokio::time::timeout(timeout, completed).await {
         bail!("File {output_file:?} not created before timeout of {timeout:?}: {err}");
     };
     Ok(())

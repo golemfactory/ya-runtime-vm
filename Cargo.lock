@@ -3671,7 +3671,6 @@ dependencies = [
 [[package]]
 name = "openvmm_core"
 version = "0.0.0"
-source = "git+https://github.com/microsoft/openvmm.git?rev=8a150698f4b8e39344f4c7099b53e20b5d54f72e#8a150698f4b8e39344f4c7099b53e20b5d54f72e"
 dependencies = [
  "aarch64defs",
  "acpi",
