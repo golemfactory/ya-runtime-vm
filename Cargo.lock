@@ -3893,8 +3893,6 @@ dependencies = [
 [[package]]
 name = "origin"
 version = "0.26.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "692d98a33ca8355280e87c3dea4f62e3361c0fb64a76557d8d3988f070cd3c30"
 dependencies = [
  "bitflags 2.13.2",
  "linux-raw-sys 0.9.4",

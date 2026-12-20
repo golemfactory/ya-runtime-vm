@@ -26,6 +26,12 @@ run `mise run openvmm-prepare` first. See the
 [override instructions](../patches/openvmm/README.md) for updating the patch and
 running its tests. The existing FUSE and virtio-net overrides remain local crates.
 
+The same task verifies the crates.io checksum of Origin 0.26.2 and prepares
+`build/origin-0.26.2`. The guest and Origin use the version-specific runtime
+module in rustix 1.1.6. The [compatibility patch](../scripts/prepare_origin.py)
+updates the module name until [Origin #173](https://github.com/sunfishcode/origin/issues/173)
+is resolved. The original Cargo registry cache stays unchanged.
+
 ## Linux
 
 On Ubuntu, install the native build tools:

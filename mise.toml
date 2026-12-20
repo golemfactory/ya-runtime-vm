@@ -12,8 +12,8 @@ shellcheck = "0.11.0"
 CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = "-C target-feature=+crt-static"
 
 [tasks.openvmm-prepare]
-description = "Check out OpenVMM 0.4.0 and apply the enforced KVM PV policy"
-run = "python scripts/prepare_openvmm.py"
+description = "Prepare the pinned OpenVMM and Origin sources"
+run = ["python scripts/prepare_openvmm.py", "python scripts/prepare_origin.py"]
 
 [tasks.openvmm-test]
 description = "Test the patched KVM CPUID policy without a running VM"

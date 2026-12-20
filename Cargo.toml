@@ -12,7 +12,7 @@ members = [
     "build/openvmm/vm/devices/virtio/virtio_vsock",
     "build/openvmm/vm/devices/virtio/virtiofs",
 ]
-exclude = ["build/openvmm/openvmm/openvmm_resources", "build/openvmm/openvmm/openvmm_core"]
+exclude = ["build/openvmm/openvmm/openvmm_resources", "build/openvmm/openvmm/openvmm_core", "build/origin-0.26.2"]
 default-members = ["crates/runtime", "crates/agent-protocol"]
 resolver = "2"
 

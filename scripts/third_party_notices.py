@@ -77,6 +77,9 @@ def source_link(package):
         return f"{url.split('?')[0].removesuffix('.git')}/tree/{commit}"
     if source.startswith("registry+"):
         return package.get("repository") or f"https://crates.io/crates/{package['name']}/{package['version']}"
+    if package.get("name") == "origin":
+        return (f"https://crates.io/crates/origin/{package['version']}"
+                f" (local patch: {REPOSITORY}/blob/{TAG}/scripts/prepare_origin.py)")
     if Path(package["manifest_path"]).is_relative_to(ROOT / "build/openvmm"):
         config = tomllib.loads((ROOT / "patches/openvmm/config.toml").read_text())
         crate = Path(package["manifest_path"]).parent.relative_to(ROOT / "build/openvmm").as_posix()
