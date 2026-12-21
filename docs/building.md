@@ -7,7 +7,7 @@ Install [mise](https://mise.jdx.dev/) to use the commands below.
 | Host | Native build requirements | VM execution requirements |
 | --- | --- | --- |
 | Linux x86_64 | C/C++ compiler, Make, Perl and a musl C toolchain | Hardware virtualization, read/write access to `/dev/kvm`, and Landlock ABI 3 for shared directories |
-| Linux ARM64 | Same tools as Linux x86_64, plus `squashfs-tools` for the self-test | ARM64 KVM with a virtual GIC, read/write access to `/dev/kvm` and Landlock ABI 3 for shared directories |
+| Linux ARM64 | Same tools as Linux x86_64, plus `squashfs-tools` for the self-test | LSE atomics, ARM64 KVM with a virtual GIC, read/write access to `/dev/kvm` and Landlock ABI 3 for shared directories |
 | Windows x86_64 | MSVC developer environment and Perl | Windows Hypervisor Platform enabled |
 | macOS 13+ ARM64 | Xcode command line tools | Apple Silicon with Hypervisor.framework |
 
@@ -70,6 +70,9 @@ The generated files are:
 
 Linux builds select the musl target for the native CPU. Packaging and VM tests
 reject executables with a different CPU, an ELF interpreter or shared-library dependencies.
+On Linux ARM64, run the Cargo commands through mise. The host build needs
+`-Ctarget-feature=+lse,+neon` for the atomic instructions in OpenVMM's
+`trycopy` crate. The guest agent keeps the default ARM64 target features.
 Cargo output respects `CARGO_TARGET_DIR`. Shared guest assets always go to
 `build/guest/`. The packaging task consumes existing build outputs; rerun the
 build tasks after changing the runtime or guest agent.

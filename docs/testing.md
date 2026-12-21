@@ -93,7 +93,15 @@ for a skipped boot before treating a green build as a successful VM run.
 
 ## Linux ARM64
 
-On a 64-bit Raspberry Pi or another ARM64 host, extract the
+On a 64-bit Raspberry Pi or another ARM64 host, check the CPU before running
+the binary. The OpenVMM host requires Large System Extensions (LSE).
+Linux reports this feature as `atomics`. Stop if the check fails.
+
+```sh
+test "$(uname -m)" = aarch64 && grep -w atomics /proc/cpuinfo
+```
+
+Extract the
 `ya-runtime-vm-linux-aarch64-v<version>.tar.gz` archive. From the extracted
 directory, run these checks as the provider user.
 

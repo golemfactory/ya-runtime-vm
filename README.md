@@ -57,7 +57,8 @@ The host needs hardware virtualization:
 - **Linux:** read/write access to `/dev/kvm`, usually through the `kvm` group.
   On x86_64, KVM must support `KVM_CAP_ENFORCE_PV_FEATURE_CPUID` for the
   [enforced PV policy](patches/openvmm/README.md#enforced-pv-policy).
-  On ARM64, use a 64-bit OS and the [ARM64 package](docs/testing.md#linux-arm64).
+  On ARM64, use a 64-bit OS and a CPU with LSE atomics.
+  [Check the CPU before running the ARM64 package](docs/testing.md#linux-arm64).
   Shared directories and the self-test also require Landlock ABI 3 or later
   on the host (Linux 6.2 or a backport with Landlock enabled).
   See [Running in a container](docs/testing.md#running-in-a-container) for Docker and Podman.

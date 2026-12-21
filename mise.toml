@@ -10,6 +10,8 @@ shellcheck = "0.11.0"
 [env]
 # Apply CRT flags only to the Windows target, not to host build scripts/macros.
 CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = "-C target-feature=+crt-static"
+# Match OpenVMM 0.4.0's AArch64 target. Its trycopy crate uses CASAL instructions.
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS = "-Ctarget-feature=+lse,+neon"
 
 [tasks.openvmm-prepare]
 description = "Prepare the pinned OpenVMM and Origin sources"
@@ -74,12 +76,15 @@ run_windows = "cargo build --locked --release -p ya-runtime-vm --target x86_64-p
 [tasks.guest-build]
 description = "Build the static Linux guest agent"
 depends = ["openvmm-prepare"]
+# The guest does not link OpenVMM. Keep the guest ISA independent of the host.
+env = { CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS = "" }
 run = "cargo rustc --locked --profile guest -p ya-vm-guest-agent --features freestanding --bin ya-vm-guest-agent --target $(uname -m)-unknown-linux-musl -- -C relocation-model=static -C link-self-contained=no"
 run_windows = "python -c \"raise SystemExit('Build the Linux guest on a Linux host')\""
 
 [tasks.guest-lint]
 description = "Check the actual freestanding Linux agent"
 depends = ["openvmm-prepare"]
+env = { CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS = "" }
 run = "cargo clippy --locked --profile guest -p ya-vm-guest-agent --features freestanding --bin ya-vm-guest-agent --target $(uname -m)-unknown-linux-musl -- -D warnings"
 run_windows = "python -c \"raise SystemExit('Check the Linux guest on a Linux host')\""
 
