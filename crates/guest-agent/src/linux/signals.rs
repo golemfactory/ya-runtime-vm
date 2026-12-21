@@ -1,6 +1,6 @@
 //! SIGCHLD as an epoll source. No handler, helper thread or polling timer.
 //!
-//! rustix 1.1 does not expose signalfd. This small x86-64 Linux ABI bridge
+//! rustix 1.1 does not expose signalfd. This small Linux ABI bridge
 //! complements its epoll/waitpid APIs and does not depend on libc.
 use linux_raw_sys::general::{
     __NR_rt_sigprocmask, __NR_signalfd4, SIG_BLOCK, SIG_SETMASK, SIGCHLD,
@@ -16,25 +16,35 @@ pub struct ChildSignals {
 }
 
 // SAFETY: callers must provide valid arguments for the selected Linux syscall.
-#[cfg(target_arch = "x86_64")]
 unsafe fn syscall4(number: u32, args: [usize; 4]) -> io::Result<usize> {
     // SAFETY: forwarded from the caller; the unused fifth argument is zero.
     unsafe { syscall5(number, [args[0], args[1], args[2], args[3], 0]) }
 }
 
 // SAFETY: callers must provide valid arguments for the selected Linux syscall.
-#[cfg(target_arch = "x86_64")]
 pub(super) unsafe fn syscall5(number: u32, args: [usize; 5]) -> io::Result<usize> {
     let result: isize;
     // SAFETY: the x86-64 syscall ABI preserves the stack and clobbers rcx/r11.
     // Memory effects are deliberately not marked nomem: the kernel reads and
     // writes the caller's buffers before returning.
+    #[cfg(target_arch = "x86_64")]
     unsafe {
         core::arch::asm!(
             "syscall",
             inlateout("rax") number as usize => result,
             in("rdi") args[0], in("rsi") args[1], in("rdx") args[2], in("r10") args[3],
             in("r8") args[4], lateout("rcx") _, lateout("r11") _, options(nostack),
+        );
+    }
+    // SAFETY: Linux AArch64 takes the syscall number in x8, arguments in x0-x4
+    // and returns the signed result in x0. The kernel may access user memory.
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        core::arch::asm!(
+            "svc 0",
+            in("x8") number as usize, inlateout("x0") args[0] => result,
+            in("x1") args[1], in("x2") args[2], in("x3") args[3], in("x4") args[4],
+            options(nostack),
         );
     }
     if (-4095..0).contains(&result) {

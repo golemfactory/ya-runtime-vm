@@ -9,9 +9,9 @@ use net_backend_resources::mac_address::MacAddress;
 use openvmm_defs::config::{
     ArchTopologyConfig, Config, LinuxDirectBootMode, LinuxIsolationConfig, LoadMode, MemoryConfig,
     NumaNode, NumaTopology, PcieDeviceConfig, PcieRootComplexConfig, ProcessorTopologyConfig,
-    VpAssignment, X86TopologyConfig,
+    VpAssignment,
 };
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use openvmm_defs::config::{PcieMmioRangeConfig, PciePortConfig};
 use virtio::resolve::{ResolvedVirtioDevice, VirtioResolveInput};
 use vm_manifest_builder::{BaseChipsetType, MachineArch, VmManifestBuilder};
@@ -20,7 +20,6 @@ use vm_resource::{
     AsyncResolveResource, IntoResource, ResolveResource, ResourceId, ResourceResolver,
     declare_static_async_resolver, declare_static_resolver,
 };
-use ya_client_model::activity::exe_script_command::VolumeMount;
 use ya_runtime_sdk::runtime_api::server::NetworkInterface;
 
 use crate::deploy::Deployment;
@@ -34,7 +33,7 @@ pub(crate) fn build_config(
     runtime_dir: &Path,
     work_dir: &Path,
     deployment: &Deployment,
-    manager_vsock: virtio_resources::vsock::VirtioVsockHandle,
+    manager_vsock: VsockDeviceHandle,
     vpn_remote: Option<&ya_runtime_sdk::server::ContainerEndpoint>,
     inet_remote: Option<&ya_runtime_sdk::server::ContainerEndpoint>,
     pci_device_ids: &[String],
@@ -50,18 +49,34 @@ pub(crate) fn build_config(
         "stderr".to_owned(),
     )
     .into_resource();
-    let chipset_builder = VmManifestBuilder::new(
-        BaseChipsetType::UnenlightenedLinuxDirect,
+    #[cfg(target_arch = "x86_64")]
+    let (machine, topology, cmdline, rng_bus) = (
         MachineArch::X86_64,
-    )
-    .with_serial([Some(serial), None, None, None]);
+        ArchTopologyConfig::X86(Default::default()),
+        "console=ttyS0 panic=1",
+        openvmm_defs::config::VirtioBus::Pci,
+    );
+    #[cfg(target_arch = "aarch64")]
+    let (machine, topology, cmdline, rng_bus) = (
+        MachineArch::Aarch64,
+        ArchTopologyConfig::Aarch64(Default::default()),
+        "console=ttyAMA0 panic=1",
+        openvmm_defs::config::VirtioBus::Mmio,
+    );
+    let chipset_builder =
+        VmManifestBuilder::new(BaseChipsetType::UnenlightenedLinuxDirect, machine).with_serial([
+            Some(serial),
+            None,
+            None,
+            None,
+        ]);
     let layout = chipset_builder.layout_config();
     let mut chipset = chipset_builder
         .build()
         .context("building OpenVMM chipset")?;
     // OpenVMM's Linux-direct chipset does not expose a PCI bus by default.
     // Virtio PCI devices need both the bus and its legacy INTx route.
-    chipset.chipset.with_generic_pci_bus = true;
+    chipset.chipset.with_generic_pci_bus = cfg!(target_arch = "x86_64");
 
     let mut virtio_devices: Vec<(
         openvmm_defs::config::VirtioBus,
@@ -140,7 +155,7 @@ pub(crate) fn build_config(
     }
 
     let nvidia_path = runtime_dir.join("nvidia-files.squashfs");
-    if nvidia_path.exists() {
+    if cfg!(target_arch = "x86_64") && nvidia_path.exists() {
         let disk = open_file_disk(&nvidia_path, true).context("opening NVIDIA driver image")?;
         virtio_devices.push((
             openvmm_defs::config::VirtioBus::Pci,
@@ -154,26 +169,9 @@ pub(crate) fn build_config(
     }
 
     virtio_devices.push((
-        openvmm_defs::config::VirtioBus::Pci,
+        rng_bus,
         virtio_resources::rng::VirtioRngHandle.into_resource(),
     ));
-    let mut cmdline = format!("console=ttyS0 panic=1 hostname={}", deployment.hostname);
-    for (index, mount) in deployment.mounts.iter().enumerate() {
-        match &mount.mount {
-            VolumeMount::Host {} => log::warn!("unexpected host mount in guest volume list"),
-            VolumeMount::Storage { errors, .. } => {
-                cmdline.push_str(&format!(" vol-{index}-path={}", mount.guest_path));
-                cmdline.push_str(&format!(
-                    " vol-{index}-errors={}",
-                    errors.as_deref().unwrap_or("continue")
-                ));
-            }
-            VolumeMount::Ram { size } => {
-                cmdline.push_str(&format!(" vol-{index}-path={}", mount.guest_path));
-                cmdline.push_str(&format!(" vol-{index}-size={}", size.as_u64()));
-            }
-        }
-    }
     let mem_size = u64::try_from(deployment.mem_mib)
         .context("guest memory size does not fit u64")?
         .checked_mul(1024 * 1024)
@@ -189,7 +187,7 @@ pub(crate) fn build_config(
                 File::open(runtime_dir.join("initramfs.cpio.gz"))
                     .context("opening guest initramfs")?,
             ),
-            cmdline,
+            cmdline: cmdline.into(),
             enable_serial: true,
             isolation: LinuxIsolationConfig::None,
             boot_mode: LinuxDirectBootMode::Acpi,
@@ -226,7 +224,7 @@ pub(crate) fn build_config(
             proc_count,
             vps_per_socket: None,
             enable_smt: Some(false),
-            arch: Some(ArchTopologyConfig::X86(X86TopologyConfig::default())),
+            arch: Some(topology),
         },
         hypervisor: Default::default(),
         chipset: chipset.chipset,
@@ -251,7 +249,7 @@ pub(crate) fn build_config(
     Ok((config, vpn_endpoint, inet_endpoint, socket_registrations))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn vfio_config(
     pci_device_ids: &[String],
 ) -> anyhow::Result<(Vec<PcieRootComplexConfig>, Vec<PcieDeviceConfig>)> {
@@ -317,13 +315,13 @@ fn vfio_config(
     ))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 fn vfio_config(
     pci_device_ids: &[String],
 ) -> anyhow::Result<(Vec<PcieRootComplexConfig>, Vec<PcieDeviceConfig>)> {
     anyhow::ensure!(
         pci_device_ids.is_empty(),
-        "GPU/PCI passthrough is only supported on Linux"
+        "GPU/PCI passthrough is only supported on Linux x86_64"
     );
     Ok((Vec::new(), Vec::new()))
 }
@@ -338,6 +336,41 @@ fn open_file_disk(
         OpenOptions::new().read(true).write(true).open(path)?
     };
     Ok(disk_backend_resources::FileDiskHandle(file).into_resource())
+}
+
+/// An in-process virtio-vsock device backed by memory streams instead of host Unix sockets.
+#[derive(MeshPayload)]
+pub struct VsockDeviceHandle {
+    pub guest_cid: u64,
+    pub listener_id: String,
+}
+
+impl ResourceId<VirtioDeviceHandle> for VsockDeviceHandle {
+    const ID: &'static str = "ya-runtime-virtio-vsock";
+}
+
+pub struct VsockDeviceResolver;
+declare_static_resolver!(VsockDeviceResolver, (VirtioDeviceHandle, VsockDeviceHandle));
+vm_resource::register_static_resolvers! { VsockDeviceResolver }
+
+impl ResolveResource<VirtioDeviceHandle, VsockDeviceHandle> for VsockDeviceResolver {
+    type Output = ResolvedVirtioDevice;
+    type Error = anyhow::Error;
+
+    fn resolve(
+        &self,
+        resource: VsockDeviceHandle,
+        input: VirtioResolveInput<'_>,
+    ) -> Result<Self::Output, Self::Error> {
+        let connector =
+            crate::local_socket::take_registered_vsock_connector(&resource.listener_id)?;
+        let device = virtio_vsock::VirtioVsockDevice::new_in_memory(
+            input.driver_source,
+            resource.guest_cid,
+            connector,
+        )?;
+        Ok(device.into())
+    }
 }
 
 /// A virtio-net device with a per-device MTU. Upstream `VirtioNetHandle` has

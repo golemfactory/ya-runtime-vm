@@ -70,6 +70,7 @@ fuse_operations! {
 
 /// A request received from the FUSE kernel module.
 pub struct Request {
+    wire: Vec<u8>,
     header: fuse_in_header,
     operation: FuseOperation,
 }
@@ -86,6 +87,7 @@ impl Request {
         // Do not call a transport-specific string reader: it may allocate the
         // entire current descriptor or rewind it without updating its position.
         let payload_len = (header.len as usize).checked_sub(size_of::<fuse_in_header>());
+        let mut wire = Vec::new();
         let operation = match payload_len {
             Some(len)
                 if header.len as usize <= MAX_REQUEST_SIZE
@@ -94,13 +96,27 @@ impl Request {
             {
                 let mut payload = vec![0; len];
                 match reader.read_exact(&mut payload) {
-                    Ok(()) => Self::read_operation(&header, payload.as_slice()),
+                    Ok(()) => {
+                        let operation = Self::read_operation(&header, payload.as_slice());
+                        wire.extend_from_slice(header.as_bytes());
+                        wire.extend_from_slice(&payload);
+                        operation
+                    }
                     Err(_) => FuseOperation::Invalid,
                 }
             }
             _ => FuseOperation::Invalid,
         };
-        Ok(Self { header, operation })
+        Ok(Self {
+            header,
+            operation,
+            wire,
+        })
+    }
+
+    /// Bounded original frame for an out-of-process session. Empty for an invalid frame.
+    pub fn wire_bytes(&self) -> &[u8] {
+        &self.wire
     }
 
     /// Gets the FUSE opcode for this request.

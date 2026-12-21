@@ -8,7 +8,7 @@ use rustix::{
     fs::OFlags,
     io::Errno,
     process::{Pid, Signal, WaitOptions},
-    runtime::{self, Fork},
+    runtime_448b8ad740e2a26f::{self as runtime, Fork},
 };
 use ya_vm_agent_protocol::{Redirect, Run};
 

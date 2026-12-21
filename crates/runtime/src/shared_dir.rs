@@ -21,6 +21,10 @@ use vm_resource::kind::VirtioDeviceHandle;
 use vm_resource::{ResolveResource, ResourceId, declare_static_resolver};
 
 mod host;
+#[cfg(target_os = "linux")]
+mod worker;
+#[cfg(target_os = "linux")]
+pub(crate) use worker::run_if_requested;
 mod quota;
 pub(crate) use host::open_root;
 use host::{
@@ -62,6 +66,9 @@ impl ResolveResource<VirtioDeviceHandle, SharedDirHandle> for SharedDirResolver 
         resource: SharedDirHandle,
         input: VirtioResolveInput<'_>,
     ) -> anyhow::Result<Self::Output> {
+        #[cfg(target_os = "linux")]
+        let fs = worker::RemoteShare::spawn(resource.root, resource.limits)?;
+        #[cfg(not(target_os = "linux"))]
         let fs = SharedDir::new(resource.root, resource.limits)?;
         Ok(
             virtiofs::virtio::VirtioFsDevice::new(input.driver_source, &resource.tag, fs, 0, None)

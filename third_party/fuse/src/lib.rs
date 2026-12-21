@@ -56,6 +56,12 @@ pub struct CreateOut {
 /// For many operations, a reply of `ENOSYS` is taken as permanent failure, preventing the client
 /// from ever issuing that operation again.
 pub trait Fuse {
+    /// Optional out-of-process dispatch. A successful empty reply represents a
+    /// no-reply operation. Implementations must bound and validate IPC replies.
+    fn dispatch_remote(&self, _request: &Request) -> Option<std::io::Result<Vec<u8>>> {
+        None
+    }
+
     /// Looks up a child of an inode.
     ///
     /// This increases the lookup count of the found entry by one.

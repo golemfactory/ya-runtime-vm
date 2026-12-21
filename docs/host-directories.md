@@ -16,7 +16,7 @@ outside these mountpoints.
 Docker `VOLUME` shares are simple data directories. The runtime exports regular
 files and directories with synthetic UID/GID `0:0` and permissions `0777`.
 Guest `chmod` and `chown` succeed without changing host ownership or modes.
-New host files use `0600` and directories use `0700` on Linux; Windows uses the
+New host files use `0600` and directories use `0700` on Linux and macOS. Windows uses the
 host account's inherited ACLs. Host access checks still apply to the runtime.
 
 Symlink creation and traversal are blocked. Existing symlinks, Windows reparse
@@ -24,7 +24,7 @@ points, special files and files with multiple hard links are not exported.
 Hard-link creation and extended attributes (including host ACLs) are unsupported.
 Names must be single components; Windows device names, alternate streams,
 trailing dots/spaces, control characters and Windows-reserved punctuation are
-rejected on both hosts. Names must be valid UTF-8. Console aliases and the
+rejected on all hosts. Names must be valid UTF-8. Console aliases and the
 superscript-digit COM/LPT aliases are rejected before host filesystem operations.
 
 The backend pins directory and file handles, so replacing a cached name with a

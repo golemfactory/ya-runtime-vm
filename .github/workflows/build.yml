@@ -15,35 +15,52 @@ jobs:
     name: RustSec dependency audit
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - run: mise run openvmm-prepare
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: audit
           cache-on-failure: true
       - run: mise run audit
 
   guest:
-    name: Linux guest image
-    runs-on: ubuntu-24.04
+    name: Linux guest image (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v4
-      - run: mise run openvmm-prepare
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          key: guest
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: mise run openvmm-prepare
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: guest-${{ matrix.arch }}
           cache-on-failure: true
       - run: mise run lint-workflows
+        if: matrix.arch == 'x86_64'
+      - name: Install SquashFS tools for the ARM64 self-test
+        if: matrix.arch == 'aarch64'
+        run: sudo apt-get update && sudo apt-get install -y squashfs-tools
       - run: mise run guest-lint
       - run: mise run guest-image
       - run: mise run vm-probe-build
       - run: mise run fetch-self-test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: linux-guest
+          name: linux-guest-${{ matrix.arch }}
           path: |
+            build/guest/architecture
             build/guest/vmlinuz-virt
             build/guest/initramfs.cpio.gz
             build/guest/self-test.gvmi
@@ -59,60 +76,126 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2022]
+        include:
+          - os: ubuntu-24.04
+            guest: x86_64
+          - os: ubuntu-24.04-arm
+            guest: aarch64
+            suffix: -aarch64
+          - os: windows-2022
+            guest: x86_64
+          - os: macos-15
+            guest: aarch64
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: linux-guest
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-guest-${{ matrix.guest }}
           path: build/guest
-      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Set up the MSVC x64 developer environment
         if: runner.os == 'Windows'
-      - uses: jdx/mise-action@v4
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC x64 tools not found' }
+          & (Join-Path $vs 'Common7\Tools\Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          Get-Command cl.exe, link.exe, dumpbin.exe -ErrorAction Stop
+          foreach ($name in 'Path', 'INCLUDE', 'LIB', 'LIBPATH', 'VSINSTALLDIR', 'VCINSTALLDIR', 'VCToolsInstallDir', 'WindowsSdkDir', 'WindowsSDKVersion') {
+            "$name=$([Environment]::GetEnvironmentVariable($name))" >> $env:GITHUB_ENV
+          }
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - run: mise run openvmm-prepare
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
       - name: Configure musl C toolchain
         if: runner.os == 'Linux'
         run: mise run ci-setup-linux
       - run: mise run ci
+        if: runner.os != 'macOS'
+      - run: mise run ci-macos
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
+      - name: OpenVMM on Apple Silicon when HVF is available
+        if: runner.os == 'macOS'
+        run: |
+          if [[ "$(sysctl -n kern.hv_support)" == 1 ]]; then
+            mise run vm-test
+          else
+            echo "::notice::Runner has no nested virtualization. Skipping HVF boot."
+          fi
       - name: Enable KVM for the Linux VM tests
+        id: kvm
         if: runner.os == 'Linux'
         run: |
+          if [[ "$(uname -m)" == aarch64 && ! -c /dev/kvm ]]; then
+            echo "::notice::ARM64 runner has no /dev/kvm. Skipping native and Docker VM boots."
+            exit 0
+          fi
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod 660 /dev/kvm
+          echo "available=true" >> "$GITHUB_OUTPUT"
       - name: OpenVMM integration tests
-        if: runner.os == 'Linux'
+        if: steps.kvm.outputs.available == 'true'
         run: mise run vm-test
+      - name: Docker integration tests with /dev/kvm
+        if: steps.kvm.outputs.available == 'true'
+        timeout-minutes: 5
+        run: bash scripts/test-docker.sh
       - name: VM boot and runtime logs
-        if: runner.os == 'Linux' && always()
-        uses: actions/upload-artifact@v4
+        if: runner.os != 'Windows' && always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vm-test-linux-logs
+          name: vm-test-${{ matrix.os }}-logs
           path: target/vm-test/*.stderr.log
           if-no-files-found: ignore
       - run: mise run package
       - name: Debian package
         if: runner.os == 'Linux'
         run: |
+          target="target/$(uname -m)-unknown-linux-musl"
+          "$target/release/ya-runtime-vm" --version
           mise run package-deb
-          cp target/x86_64-unknown-linux-musl/debian/*.deb releases/
+          cp "$target"/debian/*.deb releases/
           cd releases
           # GitHub replaces '~' in uploaded asset names; normalize before hashing.
           for package in ./*.deb; do
+            test "$(dpkg-deb --field "$package" Architecture)" = "$(dpkg --print-architecture)"
             normalized="${package//\~/.}"
             if [[ "$package" != "$normalized" ]]; then
               mv "$package" "$normalized"
             fi
           done
-          sha256sum ./*.deb > debian.sha256
-      - uses: actions/upload-artifact@v4
+          sha256sum ./*.deb > debian${{ matrix.suffix }}.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: runtime-${{ runner.os }}
+          name: runtime-${{ runner.os }}${{ matrix.suffix }}
           path: |
             releases/*.tar.gz
             releases/*.zip
             releases/*.sha256
             releases/*.deb
           if-no-files-found: error
+
+  packslip:
+    name: Verify Packslip for all four targets
+    needs: native
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runtime-*
+          merge-multiple: true
+          path: releases
+      - name: Verify the archives and test signing offline
+        run: |
+          (cd releases && sha256sum --check ./*.sha256)
+          python3 scripts/packslip-manifest.py
+          bash scripts/test-packslip.sh

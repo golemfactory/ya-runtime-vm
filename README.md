@@ -9,8 +9,7 @@ providers run Linux task images in isolated VMs.
 
 - **One self-contained executable:** [OpenVMM](https://github.com/microsoft/openvmm)
   is embedded, so no QEMU, firmware or separate VMM is installed.
-- **Linux and Windows hosts:** KVM on Linux, Windows Hypervisor Platform (WHP)
-  on Windows, running x86_64 Linux guests.
+- **Native Linux guests:** x86_64 on Linux and Windows, ARM64 on Linux and Apple Silicon.
 - **Golem tasks:** GVMI images, stdout/stderr streaming, host directory shares,
   storage and RAM volumes, Yagna VPN and INET networking.
 
@@ -19,7 +18,21 @@ providers run Linux task images in isolated VMs.
 | Host | Hypervisor | VM tests in CI | PCI passthrough |
 | --- | --- | --- | --- |
 | Linux x86_64 | KVM | Yes | Yes (VFIO) |
+| Linux ARM64 | KVM | When available on runner | No |
 | Windows x86_64 | WHP | Manual ([procedure](docs/windows-whp-test.md)) | No |
+| macOS 13+ on Apple Silicon | Hypervisor.framework | When available on runner | No |
+
+### Select a compatible provider
+
+The offer exposes `golem.inf.cpu.architecture`. Set the demand constraint to
+`(golem.inf.cpu.architecture=aarch64)` for ARM64 or
+`(golem.inf.cpu.architecture=x86_64)` for x86_64.
+
+Set the top-level `arch` field in the GVMI ContainerConfig JSON before computing
+the CRC and length. Use `"arch":"aarch64"` or `"arch":"x86_64"`. The runtime also
+accepts `arm64` and `amd64`. Legacy images without the field target x86_64.
+Deployment rejects unknown or mismatched architectures. Provide Linux binaries
+for the selected CPU. The runtime does not translate instructions.
 
 ## Install
 
@@ -29,10 +42,10 @@ On Debian or Ubuntu, install the `.deb`; it places the runtime under
 `/usr/lib/yagna/plugins/`:
 
 ```sh
-sudo apt install ./ya-runtime-vm_*_amd64.deb
+sudo apt install ./ya-runtime-vm_*_"$(dpkg --print-architecture)".deb
 ```
 
-Otherwise, extract the Linux `.tar.gz` or Windows `.zip` and copy
+Otherwise, extract the Linux or macOS `.tar.gz` or Windows `.zip` and copy
 `ya-runtime-vm.json` and the `ya-runtime-vm/` directory into the provider's
 plugin directory. The provider uses the first of `plugins/` beside its
 executable, `~/.local/lib/yagna/plugins/` (a `golemsp` installation) and
@@ -41,11 +54,19 @@ and its `runtime/` directory together.
 
 The host needs hardware virtualization:
 
-- **Linux:** read/write access to `/dev/kvm`, usually through the `kvm` group,
-  and KVM support for `KVM_CAP_ENFORCE_PV_FEATURE_CPUID`. Startup fails if this
-  capability is unavailable; see the [enforced PV policy](patches/openvmm/README.md#enforced-pv-policy).
+- **Linux:** read/write access to `/dev/kvm`, usually through the `kvm` group.
+  On x86_64, KVM must support `KVM_CAP_ENFORCE_PV_FEATURE_CPUID` for the
+  [enforced PV policy](patches/openvmm/README.md#enforced-pv-policy).
+  On ARM64, use a 64-bit OS and a CPU with LSE atomics.
+  [Check the CPU before running the ARM64 package](docs/testing.md#linux-arm64).
+  Shared directories and the self-test also require Landlock ABI 3 or later
+  on the host (Linux 6.2 or a backport with Landlock enabled).
+  See [Running in a container](docs/testing.md#running-in-a-container) for Docker and Podman.
 - **Windows:** the Windows Hypervisor Platform feature, then a reboot:
   `Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform`.
+- **macOS:** Apple Silicon with `sysctl -n kern.hv_support` reporting `1`.
+  The executable has an ad-hoc signature with the hypervisor entitlement.
+  The archive has no Apple notarization.
 
 Check the installation with the self-test, which boots a VM, runs a bundled
 task and prints its JSON result:
@@ -81,7 +102,7 @@ mise run fetch-self-test
 mise run package
 ```
 
-Packages are written to `releases/`. Windows builds, Debian packages and
+Packages are written to `releases/`. Windows and macOS builds, Packslip and Debian
 requirements are covered in [Building and packaging](docs/building.md).
 
 ## Documentation
